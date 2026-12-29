@@ -1,0 +1,17 @@
+{
+  "name": "RahatSetu Tikapur - राहत सेतु",
+  "short_name": "RahatSetu",
+  "description": "Disaster response and relief coordination for Tikapur. No Duplication, No One Left.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f5f2",
+  "theme_color": "#b3202f",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

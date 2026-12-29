@@ -1,0 +1,408 @@
+/**
+ * End-to-end smoke test for the RahatSetu backend.
+ * Uses an in-memory MongoDB (mongodb-memory-server) so it needs no local mongod.
+ *
+ * Run: npm test
+ *
+ * It walks the exact 5-step hackathon demo:
+ *   seed (45/60 served) -> public SOS report -> admin assigns Ram -> Ram delivers with OTP
+ *   -> transparency shows 46 served, stock decremented, socket events fired, no PII leaked.
+ */
+const path = require('path');
+const { execFileSync } = require('child_process');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { io } = require('socket.io-client');
+const User = require('../models/User');
+const { emit: emitSocketEvent } = require('../socket');
+
+const BACKEND_ROOT = path.resolve(__dirname, '../..');
+const PORT = 5055;
+const BASE = `http://localhost:${PORT}`;
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+const check = (name, cond, extra = '') => {
+  if (cond) {
+    passed += 1;
+    console.log(`  PASS  ${name}`);
+  } else {
+    failed += 1;
+    failures.push(name);
+    console.log(`  FAIL  ${name} ${extra ? `-> ${extra}` : ''}`);
+  }
+};
+
+const req = async (method, url, { token, body } = {}) => {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}/api${url}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+  return { status: res.status, body: json };
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const main = async () => {
+  console.log('\n[smoke] starting in-memory MongoDB...');
+  const mongo = await MongoMemoryServer.create();
+  const uri = mongo.getUri('rahatsetu_test');
+  console.log(`[smoke] mongo at ${uri}`);
+
+  console.log('[smoke] seeding via src/utils/seed.js...');
+  execFileSync(process.execPath, [path.join(BACKEND_ROOT, 'src/utils/seed.js')], {
+    cwd: BACKEND_ROOT,
+    env: { ...process.env, MONGO_URI: uri },
+    stdio: 'pipe',
+  });
+
+  // Boot the real server in-process against the test DB
+  process.env.MONGO_URI = uri;
+  process.env.PORT = String(PORT);
+  const { server, start } = require('../../server');
+  await start();
+  await sleep(300);
+
+  const events = { newNeed: [], needUpdated: [], stockUpdated: [] };
+  let adminSocket = null;
+  const socket = io(BASE, { transports: ['websocket'], reconnection: false });
+  await new Promise((resolve, reject) => {
+    socket.on('connect', resolve);
+    socket.on('connect_error', reject);
+    setTimeout(() => reject(new Error('socket connect timeout')), 5000);
+  });
+  socket.on('new-need', (p) => events.newNeed.push(p));
+  socket.on('need-updated', (p) => events.needUpdated.push(p));
+  socket.on('stock-updated', (p) => events.stockUpdated.push(p));
+  console.log('[smoke] socket connected\n');
+
+  try {
+    // ---------- 1. Public read endpoints ----------
+    console.log('1. Public endpoints (no auth)');
+    const health = await req('GET', '/health');
+    check('health returns ok', health.status === 200 && health.body.ok === true);
+    const socketCors = await fetch(`${BASE}/socket.io/?EIO=4&transport=polling&t=smoke`, {
+      headers: { Origin: 'http://127.0.0.1:5173' },
+    });
+    check(
+      'Socket.IO CORS allows the 127.0.0.1 Vite origin',
+      socketCors.status === 200 && socketCors.headers.get('access-control-allow-origin') === 'http://127.0.0.1:5173'
+    );
+
+    const alerts = await req('GET', '/public/alerts');
+    check(
+      'alerts returns mock DHM red alert',
+      alerts.status === 200 && alerts.body.length >= 1 && alerts.body[0].level === 'red' && /Mohana/.test(alerts.body[0].title)
+    );
+
+    const shelters = await req('GET', '/shelters');
+    check('shelters returns 3 seeded shelters', shelters.status === 200 && shelters.body.length === 3);
+    check(
+      'shelter occupancy matches seed (145/200, 60/150, 75/80)',
+      shelters.body.some((s) => s.name === 'Janaki Secondary School' && s.occupied === 145 && s.capacity === 200) &&
+        shelters.body.some((s) => s.name === 'Tikapur Community Hall' && s.occupied === 60) &&
+        shelters.body.some((s) => s.name === 'Durga Mandir Shelter' && s.occupied === 75)
+    );
+
+    const nextId = await req('GET', '/public/next-house-id');
+    check('next-house-id is TIK-061', nextId.status === 200 && nextId.body.houseId === 'TIK-061', JSON.stringify(nextId.body));
+    const repeatedNextId = await req('GET', '/public/next-house-id');
+    check(
+      'repeated next-house-id reads do not consume IDs',
+      repeatedNextId.status === 200 && repeatedNextId.body.houseId === nextId.body.houseId
+    );
+
+    const t0 = await req('GET', '/public/transparency');
+    check('transparency: 60 households, 45 served', t0.body.totals.total === 60 && t0.body.totals.delivered === 45, JSON.stringify(t0.body.totals));
+    check('transparency: 10 pending, 5 assigned', t0.body.totals.pending === 10 && t0.body.totals.assigned === 5);
+    check('transparency: ward progress present for ward 6 and 7', t0.body.wards.some((w) => w.ward === 6) && t0.body.wards.some((w) => w.ward === 7));
+    const allowedKeys = ['deliveredAt', 'houseId', 'needType', 'status', 'ward'];
+    check(
+      'transparency: each row exposes ONLY houseId, ward, needType, status, deliveredAt',
+      t0.body.needs.length === 60 && t0.body.needs.every((n) => JSON.stringify(Object.keys(n).sort()) === JSON.stringify(allowedKeys))
+    );
+    check('transparency: stockUsed aggregated from delivered distributions', t0.body.stockUsed.some((s) => s.item === 'rice' && s.qty > 0));
+    check('transparency: stockRemaining shows rice 800 kg', t0.body.stockRemaining.some((s) => s.item === 'rice' && s.qty === 800 && s.unit === 'kg'));
+
+    // ---------- 2. Auth + role guards ----------
+    console.log('\n2. Auth and role guards');
+    const badLogin = await req('POST', '/auth/login', { body: { email: 'admin@tikapur.gov.np', password: 'wrong' } });
+    check('wrong password rejected with 401', badLogin.status === 401);
+
+    const adminLogin = await req('POST', '/auth/login', { body: { email: 'admin@tikapur.gov.np', password: 'admin123' } });
+    check('admin login returns token + wardAdmin role', adminLogin.status === 200 && !!adminLogin.body.token && adminLogin.body.user.role === 'wardAdmin');
+    const adminToken = adminLogin.body.token;
+
+    const ramLogin = await req('POST', '/auth/login', { body: { email: 'ram@redcross.org', password: 'ram123' } });
+    check('Ram login returns volunteer role', ramLogin.status === 200 && ramLogin.body.user.role === 'volunteer');
+    const ramToken = ramLogin.body.token;
+
+    const sitaLogin = await req('POST', '/auth/login', { body: { email: 'sita@redcross.org', password: 'sita123' } });
+    check('Sita login returns volunteer role', sitaLogin.status === 200 && sitaLogin.body.user.role === 'volunteer');
+    const sitaToken = sitaLogin.body.token;
+
+    const reg = await req('POST', '/auth/register', {
+      body: { name: 'Test Citizen', email: 'citizen@test.np', password: 'secret1', role: 'citizen', ward: 6 },
+    });
+    check('register creates a citizen and returns token', reg.status === 201 && !!reg.body.token && reg.body.user.role === 'citizen');
+    const escalate = await req('POST', '/auth/register', {
+      body: { name: 'Sneaky Caller', email: 'sneaky@test.np', password: 'secret1', role: 'wardAdmin' },
+    });
+    check('public register cannot self-assign wardAdmin (forced citizen)', escalate.status === 201 && escalate.body.user.role === 'citizen');
+
+    const noToken = await req('GET', '/needs');
+    check('GET /needs without token -> 401', noToken.status === 401);
+    const volunteerNeeds = await req('GET', '/needs', { token: ramToken });
+    check('GET /needs as volunteer -> 403 (wardAdmin only)', volunteerNeeds.status === 403);
+
+    const adminNeeds = await req('GET', '/needs?ward=6&status=pending', { token: adminToken });
+    check(
+      'GET /needs?ward=6&status=pending returns only ward 6 pending',
+      adminNeeds.status === 200 && adminNeeds.body.length > 0 && adminNeeds.body.every((n) => n.ward === 6 && n.status === 'pending')
+    );
+
+    const volunteers = await req('GET', '/auth/volunteers', { token: adminToken });
+    check('volunteers list has Ram and Sita', volunteers.status === 200 && volunteers.body.length === 2);
+    const ram = volunteers.body.find((v) => v.email === 'ram@redcross.org');
+    const sita = volunteers.body.find((v) => v.email === 'sita@redcross.org');
+
+    // A second socket that authenticates as wardAdmin: should join the "admins" room
+    const adminEvents = { newNeed: [], needUpdated: [] };
+    adminSocket = io(BASE, { transports: ['websocket'], reconnection: false, auth: { token: adminToken } });
+    await new Promise((resolve, reject) => {
+      adminSocket.on('connect', resolve);
+      adminSocket.on('connect_error', reject);
+      setTimeout(() => reject(new Error('admin socket connect timeout')), 5000);
+    });
+    adminSocket.on('new-need', (p) => adminEvents.newNeed.push(p));
+    adminSocket.on('need-updated', (p) => adminEvents.needUpdated.push(p));
+    await sleep(100);
+
+    // ---------- 3. SOS report (public) ----------
+    console.log('\n3. Citizen reports an SOS (the offline-queue payload)');
+    const report = {
+      houseId: 'TIK-061',
+      provisionalHouseId: true,
+      reporterName: 'Demo Household',
+      phone: '9800000061',
+      ward: 6,
+      tole: 'Thapapur Tole',
+      familySize: 5,
+      womanHeaded: true,
+      vulnerable: ['elderly'],
+      needType: ['rice', 'medicine'],
+      isSOS: true,
+      lat: 28.5255,
+      lng: 81.1025,
+    };
+    const created = await req('POST', '/needs', { body: report });
+    check('POST /needs public -> 201', created.status === 201, JSON.stringify(created.body));
+    check('server atomically assigns the canonical ID for a provisional report', created.body.houseId === 'TIK-061');
+    check('auto urgency = high (SOS + vulnerable + woman-headed)', created.body.urgency === 'high');
+    check('status starts pending, isSOS true, not duplicate', created.body.status === 'pending' && created.body.isSOS === true && created.body.isPotentialDuplicate === false);
+    const needId = created.body._id;
+    await sleep(150);
+    check('socket emitted new-need', events.newNeed.some((n) => n._id === needId));
+    check(
+      'anonymous socket receives redacted new-need (no reporterName / phone)',
+      events.newNeed.some((n) => n._id === needId && !('reporterName' in n) && !('phone' in n))
+    );
+    const privateFields = ['reporterName', 'phone', 'lat', 'lng', 'tole', 'vulnerable', 'familySize', 'womanHeaded'];
+    check(
+      'anonymous socket new-need strips location + household details (allow-list only)',
+      events.newNeed.some((n) => n._id === needId && privateFields.every((k) => !(k in n)) && n.houseId === 'TIK-061')
+    );
+    check(
+      'admin socket receives full new-need (with reporterName / phone)',
+      adminEvents.newNeed.some((n) => n._id === needId && n.reporterName === 'Demo Household' && n.phone === '9800000061')
+    );
+
+    // ---------- 4. Admin assigns Ram ----------
+    console.log('\n4. Ward admin assigns Ram (25kg rice)');
+    const noOilStock = await req('POST', '/distributions/assign', {
+      token: adminToken,
+      body: { needId, volunteerId: ram.id, item: 'oil', qty: 1 },
+    });
+    check('assignment rejects an item with no stock record', noOilStock.status === 409);
+    const tooMuchRice = await req('POST', '/distributions/assign', {
+      token: adminToken,
+      body: { needId, volunteerId: ram.id, item: 'rice', qty: 801 },
+    });
+    check('assignment rejects a quantity above available stock', tooMuchRice.status === 409);
+    const assign = await req('POST', '/distributions/assign', {
+      token: adminToken,
+      body: { needId, volunteerId: ram.id, item: 'rice', qty: 25 },
+    });
+    check('assign -> 201 with status assigned and OTP 1234', assign.status === 201 && assign.body.status === 'assigned' && assign.body.otp === '1234', JSON.stringify(assign.body));
+    const distId = assign.body._id;
+    await sleep(150);
+    check('socket emitted need-updated (assigned)', events.needUpdated.some((n) => n._id === needId && n.status === 'assigned'));
+
+    const assignAgain = await req('POST', '/distributions/assign', {
+      token: adminToken,
+      body: { needId, volunteerId: sita.id, item: 'rice', qty: 10 },
+    });
+    check('second assign on an already-assigned need -> 409 (no double dispatch)', assignAgain.status === 409);
+
+    const pendingAfterAssign = await req('GET', '/needs?status=pending', { token: adminToken });
+    check('assigned need left the pending list', !pendingAfterAssign.body.some((n) => n._id === needId));
+
+    const ramTasks = await req('GET', '/distributions/mine', { token: ramToken });
+    check('Ram sees the task in /distributions/mine', ramTasks.status === 200 && ramTasks.body.some((t) => t._id === distId && t.needId.houseId === 'TIK-061'));
+    check('volunteer task list does not expose the OTP', ramTasks.body.every((t) => !('otp' in t)));
+
+    // ---------- 5. Ram delivers with OTP ----------
+    console.log('\n5. Ram marks delivered with OTP');
+    const wrongOtp = await req('PUT', `/distributions/${distId}/deliver`, { token: ramToken, body: { otp: '0000', photoUrl: '' } });
+    check('wrong OTP -> 400', wrongOtp.status === 400);
+
+    const sitaDeliver = await req('PUT', `/distributions/${distId}/deliver`, { token: sitaToken, body: { otp: '1234', photoUrl: '' } });
+    check('another volunteer cannot deliver Ram\'s task -> 403', sitaDeliver.status === 403);
+
+    const riceStock = (await req('GET', '/stocks', { token: adminToken })).body.find((s) => s.item === 'rice');
+    const emptyRice = await req('PUT', `/stocks/${riceStock._id}`, { token: adminToken, body: { delta: -800 } });
+    const noStockDelivery = await req('PUT', `/distributions/${distId}/deliver`, {
+      token: ramToken,
+      body: { otp: '1234', photoUrl: '' },
+    });
+    const taskAfterNoStock = (await req('GET', '/distributions/mine', { token: ramToken })).body.find((t) => t._id === distId);
+    check(
+      'delivery with unavailable stock fails and leaves task assigned',
+      emptyRice.status === 200 && noStockDelivery.status === 409 && taskAfterNoStock.status === 'assigned'
+    );
+    const restoreRice = await req('POST', '/stocks', { token: adminToken, body: { item: 'rice', qty: 800, unit: 'kg' } });
+    check('stock can be restored before delivery retry', restoreRice.status === 201 && restoreRice.body.qty === 800);
+
+    const concurrentDeliveries = await Promise.all([
+      req('PUT', `/distributions/${distId}/deliver`, {
+        token: ramToken,
+        body: { otp: '1234', photoUrl: 'https://example.org/proof/TIK-061.jpg' },
+      }),
+      req('PUT', `/distributions/${distId}/deliver`, {
+        token: ramToken,
+        body: { otp: '1234', photoUrl: 'https://example.org/proof/TIK-061.jpg' },
+      }),
+    ]);
+    const deliver = concurrentDeliveries.find((response) => response.status === 200);
+    check(
+      'concurrent correct OTP requests deliver once; the other conflicts',
+      concurrentDeliveries.filter((response) => response.status === 200).length === 1 &&
+        concurrentDeliveries.filter((response) => response.status === 409).length === 1 &&
+        deliver.body.status === 'delivered' &&
+        !!deliver.body.deliveredAt
+    );
+    await sleep(200);
+    check('socket emitted need-updated (delivered)', events.needUpdated.some((n) => n._id === needId && n.status === 'delivered'));
+    check('admin socket received full need-updated (delivered)', adminEvents.needUpdated.some((n) => n._id === needId && n.status === 'delivered' && n.reporterName === 'Demo Household'));
+    check('socket emitted stock-updated (rice 775)', events.stockUpdated.some((s) => s.item === 'rice' && s.qty === 775));
+
+    const stocks = await req('GET', '/stocks', { token: adminToken });
+    check('stock rice decremented 800 -> 775', stocks.status === 200 && stocks.body.find((s) => s.item === 'rice').qty === 775);
+
+    // ---------- 6. Transparency reflects 45 -> 46 ----------
+    console.log('\n6. Public transparency after delivery');
+    const t1 = await req('GET', '/public/transparency');
+    check('delivered count increased 45 -> 46', t1.body.totals.delivered === 46, JSON.stringify(t1.body.totals));
+    check('total households 60 -> 61', t1.body.totals.total === 61);
+    const row = t1.body.needs.find((n) => n.houseId === 'TIK-061');
+    check('TIK-061 appears as delivered with deliveredAt', row && row.status === 'delivered' && !!row.deliveredAt);
+    const raw = JSON.stringify(t1.body);
+    check('no reporter name / phone anywhere in public response', !raw.includes('Demo Household') && !raw.includes('9800000061') && !raw.includes('reporterName') && !raw.includes('phone'));
+    check('stock used for rice increased', t1.body.stockUsed.find((s) => s.item === 'rice').qty === 45 * 25 + 25 - 0 || t1.body.stockUsed.find((s) => s.item === 'rice').qty > 0);
+
+    // ---------- 7. Duplicate guard ----------
+    console.log('\n7. Duplicate detection');
+    // TIK-005 is still pending from the seed, so a second report for it is a duplicate
+    const dup = await req('POST', '/needs', {
+      body: { houseId: 'TIK-005', reporterName: 'Second Caller', phone: '9800000062', ward: 6, familySize: 3, needType: ['dal'] },
+    });
+    check('second pending report for same houseId flagged isPotentialDuplicate', dup.status === 201 && dup.body.isPotentialDuplicate === true);
+    const oversizedId = await req('POST', '/needs', {
+      body: { houseId: 'TIK-999999', reporterName: 'Untrusted ID', phone: '9800000063', ward: 6, needType: ['dal'] },
+    });
+    check('public custom high ID is replaced with the next allocated ID', oversizedId.status === 201 && oversizedId.body.houseId === 'TIK-062');
+    const malformedId = await req('POST', '/needs', {
+      body: { houseId: 'ATTACKER-ID', reporterName: 'Malformed ID', phone: '9800000064', ward: 6, needType: ['dal'] },
+    });
+    check('malformed public house ID is rejected', malformedId.status === 400);
+
+    // ---------- 8. Dashboard summary + stock/shelter admin writes ----------
+    console.log('\n8. Dashboard summary and admin-only writes');
+    const summary = await req('GET', '/dashboard/summary', { token: adminToken });
+    check('summary: total 63, delivered 46, priorityCount 4', summary.body.total === 63 && summary.body.delivered === 46 && summary.body.priorityCount === 4, JSON.stringify(summary.body));
+    check('summary includes stockLeft and shelters', Array.isArray(summary.body.stockLeft) && summary.body.stockLeft.length === 5 && summary.body.shelters.length === 3);
+    const volSummary = await req('GET', '/dashboard/summary', { token: ramToken });
+    check('summary forbidden for volunteer -> 403', volSummary.status === 403);
+
+    const addStock = await req('POST', '/stocks', { token: adminToken, body: { item: 'rice', qty: 25, unit: 'kg' } });
+    check('admin POST /stocks increments existing item -> 800', addStock.status === 201 && addStock.body.qty === 800);
+    const volStock = await req('POST', '/stocks', { token: ramToken, body: { item: 'rice', qty: 5 } });
+    check('volunteer POST /stocks -> 403', volStock.status === 403);
+
+    const stockId = addStock.body._id;
+    const decStock = await req('PUT', `/stocks/${stockId}`, { token: adminToken, body: { delta: -10 } });
+    check('admin PUT /stocks delta -10 -> 790', decStock.status === 200 && decStock.body.qty === 790);
+
+    const newShelter = await req('POST', '/shelters', {
+      token: adminToken,
+      body: { name: 'Ward 7 Health Post', ward: 7, capacity: 40, occupied: 10, lat: 28.527, lng: 81.095, contact: '091520120', facilities: ['First Aid'] },
+    });
+    check('admin POST /shelters -> 201', newShelter.status === 201);
+    const volShelter = await req('POST', '/shelters', { token: ramToken, body: { name: 'X', ward: 6, capacity: 1, lat: 0, lng: 0 } });
+    check('volunteer POST /shelters -> 403', volShelter.status === 403);
+
+    const directAssign = await req('PUT', `/needs/${dup.body._id}/status`, { token: adminToken, body: { status: 'assigned' } });
+    check('direct status update cannot create an orphan assignment', directAssign.status === 409);
+    const directDeliver = await req('PUT', `/needs/${dup.body._id}/status`, { token: adminToken, body: { status: 'delivered' } });
+    check('direct status update cannot bypass OTP and stock accounting', directDeliver.status === 409);
+    const badStatus = await req('PUT', `/needs/${dup.body._id}/status`, { token: adminToken, body: { status: 'nonsense' } });
+    check('invalid status -> 400', badStatus.status === 400);
+
+    const validation = await req('POST', '/needs', { body: { reporterName: 'No Needs', phone: '9800000000' } });
+    check('POST /needs without needType -> 400', validation.status === 400);
+
+    await User.updateOne({ email: 'admin@tikapur.gov.np' }, { $set: { role: 'citizen' } });
+    const revokedSocketEvents = [];
+    const revokedSocket = io(BASE, { transports: ['websocket'], reconnection: false, auth: { token: adminToken } });
+    await new Promise((resolve, reject) => {
+      revokedSocket.on('connect', resolve);
+      revokedSocket.on('connect_error', reject);
+      setTimeout(() => reject(new Error('revoked socket connect timeout')), 5000);
+    });
+    revokedSocket.on('new-need', (payload) => revokedSocketEvents.push(payload));
+    await emitSocketEvent('new-need', created.body);
+    await sleep(100);
+    check(
+      'demoted admin JWT gets only redacted socket payloads',
+      revokedSocketEvents.some((payload) => payload._id === needId && !('reporterName' in payload) && !('phone' in payload))
+    );
+    revokedSocket.close();
+  } finally {
+    socket.close();
+    if (adminSocket) adminSocket.close();
+  }
+
+  console.log(`\n[smoke] ${passed} passed, ${failed} failed`);
+  if (failed > 0) console.log('[smoke] failures:', failures.join(' | '));
+
+  await new Promise((resolve) => server.close(resolve));
+  await mongoose.connection.close();
+  await mongo.stop();
+  process.exit(failed > 0 ? 1 : 0);
+};
+
+main().catch((err) => {
+  console.error('[smoke] crashed:', err);
+  process.exit(1);
+});

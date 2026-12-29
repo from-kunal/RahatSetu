@@ -1,0 +1,93 @@
+# RahatSetu — राहत सेतु, Tikapur
+
+> **CD-04 · Disaster response and relief coordination**
+> *No Duplication. No One Left.*
+
+RahatSetu is an offline-first relief coordination system for Tikapur (Ward 6 & 7, Kailali). When the Mohana river floods:
+
+1. A household **reports a need in Nepali, Tharu or Doteli** — no login, works with no network.
+2. The server **auto-triages** the report (SOS, woman-headed, elderly, pregnant, disabled, chronically ill ⇒ HIGH priority) and **flags duplicates** from the same house.
+3. The ward control room sees every open case on a **live map**, gets a **sound alert** on each new SOS, and **assigns a Red Cross volunteer** with an item and quantity.
+4. The volunteer **delivers and closes the task with the household's OTP** — which **decrements godown stock automatically**.
+5. The public **`/transparency` ledger** updates instantly: house ID, ward, need, status, date — **never names or phone numbers**.
+
+---
+
+## This folder (`human/`) — read in this order
+
+| Doc | What it gives you | Best for |
+| --- | --- | --- |
+| [01-pitch-and-demo.md](01-pitch-and-demo.md) | 90-second pitch script, the exact 5-step live demo, judge Q&A | Pitching to judges |
+| [02-architecture.md](02-architecture.md) | System diagram, data model, every API endpoint, realtime events, offline-first & privacy design | Understanding the "how" |
+| [03-code-walkthrough.md](03-code-walkthrough.md) | File-by-file tour of backend and frontend, key functions, why each decision was made | Teammates reading / extending the code |
+| [04-runbook-and-troubleshooting.md](04-runbook-and-troubleshooting.md) | Setup from zero, demo reset, simulating offline mode, fixing common failures | Running the demo on demo day |
+| [05-handoff-and-roadmap.md](05-handoff-and-roadmap.md) | Verified test results, known limits, production roadmap, glossary | Handoff + "what's next" questions |
+
+---
+
+## Repository map
+
+```
+RahatSetu/
+├── backend/          Node.js + Express + MongoDB (Mongoose) + Socket.io + JWT   (port 5001)
+│   ├── server.js             app entry: middleware, routes, HTTP server, Socket.io
+│   ├── .env / .env.example   MONGO_URI, JWT_SECRET, PORT, CLIENT_URL
+│   └── src/
+│       ├── config/db.js      mongoose connection
+│       ├── models/           User, Need, Stock, Distribution, Shelter, Alert
+│       ├── routes/           auth, needs, stocks, distributions, dashboard, shelters, public
+│       ├── middleware/auth.js  JWT verify (protect) + role gate (authorize)
+│       ├── utils/            seed.js, houseId.js, items.js, smoke-test.js
+│       └── socket.js         Socket.io init + safe emit helper
+├── frontend/         React 18 + Vite + Redux Toolkit + React-Leaflet + Socket.io-client  (port 5173)
+│   ├── .env / .env.example   VITE_API_URL, VITE_SOCKET_URL
+│   ├── public/               manifest.json (PWA), icon.svg, sw.js (app-shell cache)
+│   └── src/
+│       ├── App.jsx, main.jsx, styles.css
+│       ├── store/            store.js + 6 slices (auth, needs, stock, distribution, shelter, offline)
+│       ├── services/         api.js (axios + JWT interceptor), socket.js
+│       ├── i18n/translations.js   Nepali / Tharu / Doteli labels
+│       ├── hooks/useOfflineQueue.js
+│       ├── components/       Navbar, MapView, NeedCard, StockCard
+│       └── pages/            Home, Report, Dashboard, Volunteer, Transparency, Login
+└── human/            You are here — pitch, architecture, code tour, runbook, roadmap
+```
+
+Backend and frontend are **fully separate**: separate `package.json`, separate `.env`, separate `node_modules`, no shared build step.
+
+---
+
+## Quick start
+
+```bash
+# 1) Backend
+cd backend
+npm install
+#   put your MongoDB URI in backend/.env  (local mongod or free MongoDB Atlas)
+npm run seed      # wipes + creates demo data: 60 households, 45 already served
+npm run dev       # http://localhost:5001
+
+# 2) Frontend (new terminal)
+cd frontend
+npm install
+npm run dev       # http://localhost:5173
+```
+
+**Demo logins** (one-tap buttons on `/login`):
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Ward Admin (control room) | `admin@tikapur.gov.np` | `admin123` |
+| Volunteer — Ram | `ram@redcross.org` | `ram123` |
+| Volunteer — Sita | `sita@redcross.org` | `sita123` |
+
+**Demo OTP** for every delivery: `1234`.
+
+---
+
+## What is already verified
+
+- `cd backend && npm test` runs **69 automated end-to-end checks** against a real Express + Socket.io server and an in-memory MongoDB: the whole 5-step demo flow, role guards, OTP rules, duplicate flag, stock decrement, socket events (including PII redaction for anonymous sockets), repeated next-house-ID reads, and the "no PII on public endpoint" rule. Result: **69 passed, 0 failed**.
+- `cd frontend && npm run build` compiles cleanly (Vite production build).
+
+The seeded story the judges will see: **60 households reported, 45 delivered, 15 open (10 pending + 5 assigned, 4 high-priority SOS)**. The demo's new SOS takes served from **45 → 46**.
