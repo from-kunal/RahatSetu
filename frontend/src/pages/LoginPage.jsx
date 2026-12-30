@@ -4,33 +4,6 @@ import { useDispatch, useSelector } from 'react-redux';
 import { login, clearAuthError } from '../store/slices/authSlice';
 import { Link } from 'react-router-dom';
 
-const DEMO_ACCOUNTS = [
-  {
-    key: 'admin',
-    label: 'Login as Ward Admin',
-    name: 'Tikapur Ward Control Room',
-    email: 'admin@tikapur.gov.np',
-    password: 'admin123',
-    desc: 'See the map, triage SOS, assign volunteers',
-  },
-  {
-    key: 'ram',
-    label: 'Login as Ram Volunteer',
-    name: 'Ram Prasad Chaudhary · Red Cross',
-    email: 'ram@redcross.org',
-    password: 'ram123',
-    desc: 'Deliver assigned tasks and confirm with OTP',
-  },
-  {
-    key: 'sita',
-    label: 'Login as Sita Volunteer',
-    name: 'Sita Tharu · Red Cross',
-    email: 'sita@redcross.org',
-    password: 'sita123',
-    desc: 'Deliver assigned tasks and confirm with OTP',
-  },
-];
-
 const homeFor = (role) => {
   if (role === 'wardAdmin') return '/dashboard';
   if (role === 'volunteer') return '/volunteer';
@@ -45,7 +18,6 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [activeDemo, setActiveDemo] = useState('');
 
   const from = location.state && location.state.from;
 
@@ -68,13 +40,6 @@ export default function LoginPage() {
     }
   };
 
-  const handleDemo = (acct) => {
-    setActiveDemo(acct.key);
-    setEmail(acct.email);
-    setPassword(acct.password);
-    doLogin(acct.email, acct.password);
-  };
-
   const handleSubmit = (e) => {
     e.preventDefault();
     doLogin(email.trim(), password);
@@ -85,31 +50,7 @@ export default function LoginPage() {
       <div className="login-head">
         <span className="eyebrow">Responder access</span>
         <h1>Ward &amp; volunteer login</h1>
-        <p>One tap demo accounts for the control room and Red Cross volunteers.</p>
-      </div>
-
-      <div className="demo-grid">
-        {DEMO_ACCOUNTS.map((acct) => (
-          <button
-            key={acct.key}
-            type="button"
-            className={`demo-card ${activeDemo === acct.key ? 'demo-active' : ''}`}
-            onClick={() => handleDemo(acct)}
-            disabled={loading}
-          >
-            <span className="demo-role">{acct.key === 'admin' ? 'WARD ADMIN' : 'VOLUNTEER'}</span>
-            <strong>{acct.label}</strong>
-            <span className="demo-name">{acct.name}</span>
-            <span className="demo-desc">{acct.desc}</span>
-            <span className="demo-cred">
-              {acct.email} · {acct.password}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      <div className="login-divider">
-        <span>or enter credentials manually</span>
+        <p>Sign in with your ward admin or volunteer account.</p>
       </div>
 
       <form className="card login-form" onSubmit={handleSubmit}>
@@ -119,7 +60,7 @@ export default function LoginPage() {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@tikapur.gov.np"
+            placeholder="name@organization.org"
             autoComplete="username"
             required
           />

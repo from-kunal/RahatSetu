@@ -45,7 +45,7 @@ export default function RegisterPage() {
         <p>Register with your email. A 6-digit verification code will be sent before login.</p>
       </div>
       <form className="card login-form" onSubmit={submit}>
-        <label className="field"><span>Full name</span><input name="name" value={form.name} onChange={update} required /></label>
+        <label className="field"><span>Full name</span><input name="name" type="text" autoComplete="name" value={form.name} onChange={update} required /></label>
         <label className="field"><span>Email</span><input name="email" type="email" value={form.email} onChange={update} required /></label>
         <label className="field"><span>Password</span><input name="password" type="password" minLength="6" value={form.password} onChange={update} required /></label>
         <label className="field"><span>Ward</span><input name="ward" type="number" min="1" max="15" value={form.ward} onChange={update} /></label>
