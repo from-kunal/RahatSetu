@@ -1622,6 +1622,27 @@ input::placeholder {
   padding: 8px 18px;
 }
 
+.user-role-search-label {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.user-role-search {
+  box-sizing: border-box;
+  width: min(100%, 420px);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.user-role-help {
+  margin: 6px 0 10px;
+  font-size: 13px;
+}
+
 .user-role-list {
   list-style: none;
   margin: 0;
