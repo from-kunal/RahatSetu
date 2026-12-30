@@ -86,7 +86,7 @@ npm run dev       # http://localhost:5173
 
 ## Deploy a public prototype on Render
 
-The root `render.yaml` deploys the Node API, Socket.IO server, and built React app as one HTTPS service. In Render, create a **Blueprint** from this GitHub repository and provide `MONGO_URI` for a dedicated prototype database. Render generates `JWT_SECRET`; the Google OAuth variables are optional, but delivery emails require them. The service does not run the seed script on deploy.
+The root `render.yaml` deploys the Node API, Socket.IO server, and built React app as one HTTPS service. In Render, create a **Blueprint** from this GitHub repository and provide `MONGO_URI` for a dedicated prototype database. Render generates `JWT_SECRET`; the Google OAuth variables are optional, but account-verification and delivery emails require them. Email is sent through the Gmail API over HTTPS because Render Free blocks outbound SMTP ports. The service does not run the seed script on deploy.
 
 The Blueprint uses Render's free web-service plan, which can sleep while idle and take time to wake. For a live demonstration, upgrade the service in Render. Keep this instance on synthetic prototype data; do not use it for real household records without reviewing access controls, retention, and backups.
 
