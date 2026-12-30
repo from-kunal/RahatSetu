@@ -11,12 +11,12 @@ export const assignNeed = createAsyncThunk('distribution/assignNeed', async (pay
   }
 });
 
-// PUT /api/distributions/:id/deliver  { photoUrl, otp }
+// PUT /api/distributions/:id/deliver  { photoUrl: data URL (max 200 KB) }
 export const deliverTask = createAsyncThunk(
   'distribution/deliverTask',
-  async ({ id, otp, photoUrl = '' }, { rejectWithValue }) => {
+  async ({ id, photoUrl = '' }, { rejectWithValue }) => {
     try {
-      const { data } = await api.put(`/distributions/${id}/deliver`, { otp, photoUrl });
+      const { data } = await api.put(`/distributions/${id}/deliver`, { photoUrl });
       return data;
     } catch (err) {
       return rejectWithValue(apiError(err, 'Could not mark delivered'));

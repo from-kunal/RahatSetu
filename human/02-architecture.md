@@ -86,6 +86,7 @@ Methods: `matchPassword(plain)`, `toPublic()` (returns id, name, email, role, wa
 | `houseId` | String | e.g. `TIK-078`, indexed, uppercase. Unique per household *for demo purposes* — not enforced by a unique index, duplicates are flagged instead. |
 | `reporterName` | String | **private** — never returned by `/api/public/*` |
 | `phone` | String | **private** |
+| `contactEmail` | String | Optional and private; used only for relief contact (no report OTP) |
 | `ward` | Number | default 6 |
 | `familySize` | Number | default 1 |
 | `womanHeaded` | Boolean | true when the husband works in India — common in Kailali |
@@ -167,15 +168,15 @@ Auth column: **Public** = no token; **Auth** = any logged-in user; **Admin** = `
 | 3 | `GET /auth/me` | Auth | — | `{ user }` | — |
 | 4 | `GET /auth/volunteers` | Admin | — | `[{ id, name, email, phone, ward }]` | fills the Assign dropdown |
 | 5 | `GET /needs?ward=6&status=pending` | Admin | optional `ward`, `status`, `urgency` | `[Need]` sorted high-urgency first, then newest | — |
-| 6 | `POST /needs` | **Public** | `{ houseId?, reporterName, phone, ward, tole, familySize, womanHeaded, vulnerable[], needType[], isSOS, lat, lng }` | `201 Need` (with computed `urgency`, `isPotentialDuplicate`) | **emits `new-need`** |
-| 7 | `PUT /needs/:id/status` | Admin | `{ status: pending\|assigned\|delivered }` | `409 Conflict` for valid statuses | Deliberately prevents bypassing assignment, OTP verification, and stock accounting; use the distribution workflow |
-| 8 | `GET /stocks` | Auth | — | `[Stock]` | — |
-| 9 | `POST /stocks` | Admin | `{ item, qty, unit?, warehouse? }` | `201 Stock` (increments if item exists) | **emits `stock-updated`** |
-| 10 | `PUT /stocks/:id` | Admin | `{ qty }` (absolute) or `{ delta }` (relative) | `200 Stock` | **emits `stock-updated`** |
-| 11 | `GET /distributions/mine` | Volunteer | — | `[Distribution]` with `needId` populated | — |
-| 12 | `GET /distributions` | Admin | — | `[Distribution]` with `needId`, `volunteerId` populated | — |
-| 13 | `POST /distributions/assign` | Admin | `{ needId, volunteerId, item, qty }` | `201 Distribution` (status `assigned`, `otp: "1234"`) | Need → `assigned`; **emits `need-updated`** |
-| 14 | `PUT /distributions/:id/deliver` | Volunteer (assigned) or Admin | `{ otp, photoUrl? }` | `200 Distribution` (status `delivered`) | validates OTP; Need → `delivered`; **Stock.qty −= qty (clamped at 0)**; **emits `need-updated` + `stock-updated`** |
+| 6 | `POST /needs` | **Public** | `{ houseId?, reporterName, phone, contactEmail?, ward, tole, familySize, womanHeaded, vulnerable[], needType[], isSOS, lat, lng }` | `201 Need` | Saves and emits the need immediately; no report-time OTP |
+| 7 | `PUT /needs/:id/status` | Admin | `{ status: pending\|assigned\|delivered }` | `409 Conflict` for valid statuses | Deliberately prevents bypassing assignment, delivery OTP, and stock accounting; use the distribution workflow |
+| 10 | `GET /stocks` | Auth | — | `[Stock]` | — |
+| 11 | `POST /stocks` | Admin | `{ item, qty, unit?, warehouse? }` | `201 Stock` (increments if item exists) | **emits `stock-updated`** |
+| 12 | `PUT /stocks/:id` | Admin | `{ qty }` (absolute) or `{ delta }` (relative) | `200 Stock` | **emits `stock-updated`** |
+| 13 | `GET /distributions/mine` | Volunteer | — | `[Distribution]` with `needId` populated | — |
+| 14 | `GET /distributions` | Admin | — | `[Distribution]` with `needId`, `volunteerId` populated | — |
+| 15 | `POST /distributions/assign` | Admin | `{ needId, volunteerId, item, qty }` | `201 Distribution` (status `assigned`, `otp: "1234"`) | Need → `assigned`; **emits `need-updated`** |
+| 16 | `PUT /distributions/:id/deliver` | Volunteer (assigned) or Admin | `{ otp, photoUrl? }` | `200 Distribution` (status `delivered`) | validates OTP; Need → `delivered`; **Stock.qty −= qty (clamped at 0)**; **emits `need-updated` + `stock-updated`** |
 | 15 | `GET /dashboard/summary` | Admin | optional `ward` | `{ total, pending, assigned, delivered, priorityCount, servedPercent, stockLeft[], shelters[] }` | — |
 | 16 | `GET /shelters` | **Public** | — | `[Shelter]` | — |
 | 17 | `POST /shelters` | Admin | `{ name, ward, capacity, occupied?, lat, lng, contact?, facilities? }` | `201 Shelter` | — |
@@ -332,7 +333,8 @@ JWT payload `{ id, role }`, signed with `JWT_SECRET`, 7-day expiry, sent as `Aut
 ## 7. Privacy & security design
 
 - **Data minimisation on the public API** — projection-based, tested.
-- **PII scoping** — `reporterName` and `phone` are only returned by admin-only `GET /needs` and to the assigned volunteer through `/distributions/mine`. Realtime events are room-scoped: only admin-authenticated sockets receive the full need; every other socket gets it with `reporterName` and `phone` stripped. Public pages only use the event as a signal to re-fetch the PII-free transparency endpoint.
+- **PII scoping** — `reporterName` and `phone` are returned to ward admins and assigned volunteers for delivery. `contactEmail` is limited to ward admins and never sent to volunteers or public endpoints. Realtime events are room-scoped: only admin-authenticated sockets receive the full need; every other socket gets an allow-listed summary without personal details. Public pages only use the event as a signal to re-fetch the PII-free transparency endpoint.
+- **Report contact email** — optional email is stored as contact information only; the Report Need form does not send or require a report-time OTP. Account registration still verifies email separately.
 - **Passwords** — bcrypt (10 rounds), `select: false`, never serialised.
 - **OTP gate** — delivery can only be closed by the assigned volunteer (or admin) with the correct OTP; the OTP is per-distribution (fixed `1234` for the demo, generated per row in the schema).
 - **Role checks on every write** — assign/stock/shelter are admin-only; deliver checks ownership, not just role.

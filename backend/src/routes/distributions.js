@@ -6,22 +6,26 @@ const User = require('../models/User');
 const { protect, authorize } = require('../middleware/auth');
 const { emit } = require('../socket');
 const { normalizeItem } = require('../utils/items');
+const { sendDeliveryEmail } = require('../services/email.service');
 
 const router = express.Router();
+const MAX_PROOF_PHOTO_BYTES = 200 * 1024;
+const PROOF_PHOTO_PATTERN = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
 // GET /api/distributions/mine - tasks assigned to the logged-in volunteer
 router.get('/mine', protect, authorize('volunteer'), async (req, res) => {
-  const tasks = await Distribution.find({ volunteerId: req.user._id })
-    .select('-otp') // the OTP comes from the household at hand-over, never from the task list
-    .populate('needId')
+  const tasks = await Distribution.find({ volunteerId: req.user._id, archivedAt: null })
+    .select('-otp') // exclude legacy OTPs from records created before OTP delivery was removed
+    .populate({ path: 'needId', select: '-contactEmail' })
     .sort({ createdAt: -1 })
     .lean();
   res.json(tasks);
 });
 
-// GET /api/distributions - all assignments (wardAdmin)
+// GET /api/distributions - all active assignments (wardAdmin)
 router.get('/', protect, authorize('wardAdmin'), async (req, res) => {
-  const all = await Distribution.find()
+  const all = await Distribution.find({ archivedAt: null })
+    .select('-otp')
     .populate('needId')
     .populate('volunteerId', 'name email phone')
     .sort({ createdAt: -1 })
@@ -42,6 +46,9 @@ router.post('/assign', protect, authorize('wardAdmin'), async (req, res) => {
 
     const need = await Need.findById(needId);
     if (!need) return res.status(404).json({ message: 'Need not found' });
+    if (need.archivedAt) {
+      return res.status(409).json({ message: 'This emergency has been closed. Start a new report for the new emergency.' });
+    }
     // One active dispatch per household: a need can only be assigned while it is pending
     if (need.status !== 'pending') {
       return res.status(409).json({
@@ -53,9 +60,6 @@ router.post('/assign', protect, authorize('wardAdmin'), async (req, res) => {
     if (!volunteer) return res.status(404).json({ message: 'Volunteer not found' });
 
     const stockItem = normalizeItem(item);
-    if (!Stock.schema.path('item').enumValues.includes(stockItem)) {
-      return res.status(400).json({ message: 'Unknown stock item' });
-    }
     const stock = await Stock.findOne({ item: stockItem });
     if (!stock) return res.status(409).json({ message: `No stock record for ${stockItem}` });
     if (stock.qty < amount) return res.status(409).json({ message: `Insufficient ${stockItem} stock` });
@@ -64,9 +68,9 @@ router.post('/assign', protect, authorize('wardAdmin'), async (req, res) => {
       needId: need._id,
       volunteerId: volunteer._id,
       item: stockItem,
+      unit: stock.unit,
       qty: amount,
       status: 'assigned',
-      otp: '1234', // demo OTP shared with the volunteer at hand-over
     });
 
     need.status = 'assigned';
@@ -88,12 +92,15 @@ router.post('/assign', protect, authorize('wardAdmin'), async (req, res) => {
 });
 
 // PUT /api/distributions/:id/deliver - volunteer (or wardAdmin) confirms delivery
-// body: { photoUrl, otp }
+// body: { photoUrl }
 router.put('/:id/deliver', protect, authorize('volunteer', 'wardAdmin'), async (req, res) => {
   try {
-    const { photoUrl = '', otp } = req.body;
+    const { photoUrl = '' } = req.body;
     const distribution = await Distribution.findById(req.params.id);
     if (!distribution) return res.status(404).json({ message: 'Distribution not found' });
+    if (distribution.archivedAt) {
+      return res.status(409).json({ message: 'This task belongs to a closed emergency' });
+    }
     if (distribution.status === 'delivered') {
       return res.status(409).json({ message: 'Already marked delivered' });
     }
@@ -104,13 +111,14 @@ router.put('/:id/deliver', protect, authorize('volunteer', 'wardAdmin'), async (
       return res.status(403).json({ message: 'This task is not assigned to you' });
     }
 
-    // OTP proves the relief actually reached the household (demo OTP: 1234)
-    if (String(otp || '').trim() !== String(distribution.otp)) {
-      return res.status(400).json({ message: 'Invalid OTP' });
+    const photoMatch = typeof photoUrl === 'string' && PROOF_PHOTO_PATTERN.exec(photoUrl);
+    if (!photoMatch || Buffer.from(photoMatch[1], 'base64').length > MAX_PROOF_PHOTO_BYTES) {
+      return res.status(400).json({ message: 'Upload a JPEG, PNG or WebP proof photo no larger than 200 KB' });
     }
 
     const need = await Need.findById(distribution.needId);
     if (!need) return res.status(404).json({ message: 'Need no longer exists' });
+    if (need.archivedAt) return res.status(409).json({ message: 'This emergency has been closed' });
     if (need.status === 'delivered') return res.status(409).json({ message: 'Need is already delivered' });
 
     const now = new Date();
@@ -159,11 +167,36 @@ router.put('/:id/deliver', protect, authorize('volunteer', 'wardAdmin'), async (
     await emit('need-updated', deliveredNeed);
     await emit('stock-updated', stock);
 
+    let emailSent = false;
+    let emailMessage = '';
+    if (need.contactEmail) {
+      try {
+        await sendDeliveryEmail({
+          to: need.contactEmail,
+          reporterName: need.reporterName,
+          houseId: need.houseId,
+          item: distribution.item,
+          qty: distribution.qty,
+          unit: distribution.unit,
+          deliveredAt: now,
+        });
+        emailSent = true;
+      } catch (emailError) {
+        console.error(`[delivery-email] failed for distribution ${claimed._id}: ${emailError.message}`);
+        emailMessage = 'Delivery was saved, but the reporter email could not be sent.';
+      }
+    } else {
+      emailMessage = 'Delivery was saved, but no reporter email was provided.';
+    }
+
     const populated = await claimed.populate([
-      { path: 'needId' },
+      {
+        path: 'needId',
+        ...(req.user.role === 'volunteer' ? { select: '-contactEmail' } : {}),
+      },
       { path: 'volunteerId', select: 'name email phone' },
     ]);
-    res.json(populated);
+    res.json({ ...populated.toObject(), emailSent, emailMessage });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

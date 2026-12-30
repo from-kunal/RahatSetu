@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import socket from '../services/socket';
 
 const fmtTime = (iso) => {
   if (!iso) return '';
@@ -37,9 +38,20 @@ export default function HomePage() {
     };
     load();
     const id = setInterval(load, 15000);
+    const onUpdate = () => {
+      if (alive) load();
+    };
+    socket.on('need-updated', onUpdate);
+    socket.on('new-need', onUpdate);
+    socket.on('stock-updated', onUpdate);
+    socket.on('emergency-cleared', onUpdate);
     return () => {
       alive = false;
       clearInterval(id);
+      socket.off('need-updated', onUpdate);
+      socket.off('new-need', onUpdate);
+      socket.off('stock-updated', onUpdate);
+      socket.off('emergency-cleared', onUpdate);
     };
   }, []);
 
@@ -133,6 +145,8 @@ export default function HomePage() {
 
           <div className="panel-foot">
             <Link to="/transparency">Open public ledger &rarr;</Link>
+            {' · '}
+            <Link to="/archive">Past deliveries archive &rarr;</Link>
           </div>
         </aside>
       </section>

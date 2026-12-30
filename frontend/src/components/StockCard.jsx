@@ -1,4 +1,4 @@
-import { ITEM_NAMES } from '../i18n/translations';
+import { displayItemName } from '../i18n/translations';
 
 // Visual reference levels so a bar has meaning ("800kg rice" looks healthy, "40kg" looks low)
 const REFERENCE = {
@@ -15,7 +15,7 @@ export default function StockCard({ item, qty, unit }) {
   const max = REFERENCE[item] || 100;
   const pct = Math.max(2, Math.min(100, Math.round((qty / max) * 100)));
   const low = pct < 20;
-  const label = ITEM_NAMES[item] || item;
+  const label = displayItemName(item);
 
   return (
     <div className={`stock-card ${low ? 'stock-low' : ''}`}>

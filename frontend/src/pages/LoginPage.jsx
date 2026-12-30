@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { login, clearAuthError } from '../store/slices/authSlice';
+import { Link } from 'react-router-dom';
 
 const DEMO_ACCOUNTS = [
   {
@@ -138,6 +139,7 @@ export default function LoginPage() {
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
           {loading ? 'Logging in...' : 'Login'}
         </button>
+        <p className="login-note">New citizen? <Link to="/register">Create a verified account</Link></p>
         <p className="login-note">Citizens never need an account to report a need or view transparency.</p>
       </form>
     </div>

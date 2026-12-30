@@ -16,6 +16,7 @@ const Stock = require('../models/Stock');
 const Distribution = require('../models/Distribution');
 const Shelter = require('../models/Shelter');
 const Alert = require('../models/Alert');
+const ArchiveBatch = require('../models/ArchiveBatch');
 const { NEED_TO_STOCK_ITEM, DEFAULT_QTY } = require('./items');
 const { resetHouseIdCounter } = require('./houseId');
 
@@ -107,6 +108,7 @@ const seed = async () => {
     Distribution.deleteMany({}),
     Shelter.deleteMany({}),
     Alert.deleteMany({}),
+    ArchiveBatch.deleteMany({}),
     resetHouseIdCounter(),
   ]);
 
@@ -299,6 +301,7 @@ const seed = async () => {
       needId: need._id,
       volunteerId: volunteers[i % 2]._id,
       item,
+      unit: dq.unit,
       qty: dq.qty,
       status: 'assigned',
       photoUrl: '',
@@ -317,6 +320,7 @@ const seed = async () => {
       needId: inserted._id,
       volunteerId: volunteers[inserted.houseId.charCodeAt(6) % 2]._id,
       item,
+      unit: dq.unit,
       qty: dq.qty,
       status: 'delivered',
       photoUrl: '',

@@ -19,6 +19,33 @@ export const login = createAsyncThunk('auth/login', async ({ email, password }, 
   }
 });
 
+export const register = createAsyncThunk('auth/register', async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post('/auth/register', payload);
+    return data;
+  } catch (err) {
+    return rejectWithValue(apiError(err, 'Registration failed'));
+  }
+});
+
+export const verifyEmail = createAsyncThunk('auth/verifyEmail', async ({ email, otp }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post('/auth/verify-email', { email, otp });
+    return data;
+  } catch (err) {
+    return rejectWithValue(apiError(err, 'Verification failed'));
+  }
+});
+
+export const resendOtp = createAsyncThunk('auth/resendOtp', async ({ email }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post('/auth/resend-otp', { email });
+    return data;
+  } catch (err) {
+    return rejectWithValue(apiError(err, 'Could not resend the code'));
+  }
+});
+
 const authSlice = createSlice({
   name: 'auth',
   initialState: {
@@ -62,6 +89,42 @@ const authSlice = createSlice({
       .addCase(login.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload || 'Login failed';
+      })
+      .addCase(register.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(register.fulfilled, (state) => {
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(register.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload || 'Registration failed';
+      })
+      .addCase(verifyEmail.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(verifyEmail.fulfilled, (state) => {
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(verifyEmail.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload || 'Verification failed';
+      })
+      .addCase(resendOtp.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(resendOtp.fulfilled, (state) => {
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(resendOtp.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload || 'Could not resend the code';
       });
   },
 });

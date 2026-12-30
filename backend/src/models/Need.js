@@ -8,6 +8,7 @@ const needSchema = new mongoose.Schema(
     houseId: { type: String, required: true, index: true, trim: true, uppercase: true }, // e.g. TIK-078
     reporterName: { type: String, required: true, trim: true }, // PRIVATE - never returned by /api/public
     phone: { type: String, required: true, trim: true }, // PRIVATE
+    contactEmail: { type: String, default: '', trim: true, lowercase: true }, // PRIVATE
     ward: { type: Number, default: 6, min: 1, max: 9 },
     familySize: { type: Number, default: 1, min: 1, max: 30 },
     womanHeaded: { type: Boolean, default: false },
@@ -26,6 +27,8 @@ const needSchema = new mongoose.Schema(
     lng: { type: Number, default: null },
     tole: { type: String, default: '', trim: true },
     deliveredAt: { type: Date, default: null },
+    archivedAt: { type: Date, default: null, index: true },
+    archiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'ArchiveBatch', default: null, index: true },
   },
   { timestamps: true }
 );

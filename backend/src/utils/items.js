@@ -20,9 +20,18 @@ const DEFAULT_QTY = {
   shelter: { qty: 1, unit: 'pcs' },
 };
 
+const STOCK_UNITS = ['kg', 'pcs', 'packet', 'litre'];
+const STOCK_ITEM_REGEX = /^[a-z0-9][a-z0-9_]{1,39}$/;
+
 const normalizeItem = (item) => {
-  const key = String(item || '').toLowerCase().trim();
+  const key = String(item || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
   return NEED_TO_STOCK_ITEM[key] || key;
 };
 
-module.exports = { NEED_TO_STOCK_ITEM, DEFAULT_QTY, normalizeItem };
+const isValidStockItem = (item) => STOCK_ITEM_REGEX.test(item);
+
+module.exports = { NEED_TO_STOCK_ITEM, DEFAULT_QTY, STOCK_UNITS, normalizeItem, isValidStockItem };

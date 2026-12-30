@@ -5,11 +5,13 @@ const distributionSchema = new mongoose.Schema(
     needId: { type: mongoose.Schema.Types.ObjectId, ref: 'Need', required: true },
     volunteerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     item: { type: String, required: true, trim: true },
+    unit: { type: String, default: 'pcs' },
     qty: { type: Number, required: true, min: 0 },
     status: { type: String, enum: ['assigned', 'delivered'], default: 'assigned', index: true },
     photoUrl: { type: String, default: '' },
     deliveredAt: { type: Date, default: null },
-    otp: { type: String, default: '1234' },
+    archivedAt: { type: Date, default: null, index: true },
+    archiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'ArchiveBatch', default: null, index: true },
   },
   { timestamps: true }
 );

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import api from '../services/api';
 import socket from '../services/socket';
 import MapView from '../components/MapView';
 import NeedCard from '../components/NeedCard';
-import StockCard from '../components/StockCard';
-import { fetchNeeds, prependNeed, applyNeedUpdated } from '../store/slices/needsSlice';
+import StockManager from '../components/StockManager';
+import ClearDashboardPanel from '../components/ClearDashboardPanel';
+import { fetchNeeds, prependNeed, applyNeedUpdated, clearNeeds } from '../store/slices/needsSlice';
 import { fetchStocks, applyStockUpdated } from '../store/slices/stockSlice';
 import { fetchShelters } from '../store/slices/shelterSlice';
 import { assignNeed } from '../store/slices/distributionSlice';
@@ -40,6 +42,7 @@ export default function DashboardPage() {
   const needs = useSelector((s) => s.needs.list);
   const needsLoading = useSelector((s) => s.needs.loading);
   const stocks = useSelector((s) => s.stock.list);
+  const stocksLoaded = useSelector((s) => s.stock.loaded);
   const shelters = useSelector((s) => s.shelter.list);
 
   const [summary, setSummary] = useState(null);
@@ -99,12 +102,19 @@ export default function DashboardPage() {
       dispatch(applyStockUpdated(stock));
       fetchSummary();
     };
+    const onEmergencyCleared = () => {
+      dispatch(clearNeeds());
+      dispatch(fetchNeeds());
+      dispatch(fetchStocks());
+      fetchSummary();
+    };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('new-need', onNewNeed);
     socket.on('need-updated', onNeedUpdated);
     socket.on('stock-updated', onStockUpdated);
+    socket.on('emergency-cleared', onEmergencyCleared);
     setLive(socket.connected);
 
     return () => {
@@ -113,6 +123,7 @@ export default function DashboardPage() {
       socket.off('new-need', onNewNeed);
       socket.off('need-updated', onNeedUpdated);
       socket.off('stock-updated', onStockUpdated);
+      socket.off('emergency-cleared', onEmergencyCleared);
     };
   }, [dispatch, fetchSummary]);
 
@@ -159,6 +170,13 @@ export default function DashboardPage() {
     shelters,
   };
 
+  const resetDashboardView = () => {
+    dispatch(clearNeeds());
+    dispatch(fetchNeeds());
+    dispatch(fetchStocks());
+    fetchSummary();
+  };
+
   return (
     <div className="dash-page">
       <div className="page-head">
@@ -166,13 +184,28 @@ export default function DashboardPage() {
           <span className="eyebrow">Ward 6 &amp; 7 control room · Live</span>
           <h1>Tikapur relief dashboard</h1>
           <p className="page-sub">
-            Every report lands here in real time. Assign a volunteer, watch the dot change colour, and let the OTP
-            close the loop.
+            Set the godown stock, add incoming government supplies, assign volunteers and let the OTP close the loop.
+            Clearing the dashboard archives the old emergency without deleting it.
           </p>
         </div>
-        <span className={`pill ${live ? 'pill-green' : 'pill-amber'}`}>
-          <span className={`live-dot ${live ? 'dot-green' : 'dot-amber'}`} /> {live ? 'Live socket connected' : 'Reconnecting...'}
-        </span>
+        <div className="dash-head-actions">
+          <span className={`pill ${live ? 'pill-green' : 'pill-amber'}`}>
+            <span className={`live-dot ${live ? 'dot-green' : 'dot-amber'}`} /> {live ? 'Live socket connected' : 'Reconnecting...'}
+          </span>
+          <Link to="/archive" className="btn btn-outline btn-sm">
+            Past deliveries
+          </Link>
+          <ClearDashboardPanel
+            summary={s}
+            onCleared={(data) => {
+              resetDashboardView();
+              setToast({
+                kind: 'ok',
+                text: `Dashboard cleared · ${data.archived.needs} request${data.archived.needs === 1 ? '' : 's'} archived in Past Deliveries`,
+              });
+            }}
+          />
+        </div>
       </div>
 
       {toast && (
@@ -214,14 +247,9 @@ export default function DashboardPage() {
       <section className="section-block">
         <div className="block-head">
           <h2>Godown stock · Tikapur Godam</h2>
-          <span className="muted">Updates automatically when a delivery is confirmed</span>
+          <span className="muted">Initial quantities are set by admin · updates automatically when a delivery is confirmed</span>
         </div>
-        <div className="stock-grid">
-          {stocks.map((st) => (
-            <StockCard key={st._id} item={st.item} qty={st.qty} unit={st.unit} />
-          ))}
-          {stocks.length === 0 && <p className="muted">No stock records yet.</p>}
-        </div>
+        <StockManager stocks={stocks} loaded={stocksLoaded} onToast={setToast} />
       </section>
 
       <div className="dash-grid">
@@ -292,6 +320,7 @@ export default function DashboardPage() {
                 key={need._id}
                 need={need}
                 volunteers={volunteers}
+                stocks={stocks}
                 onAssign={handleAssign}
                 busy={assigningId === need._id}
               />

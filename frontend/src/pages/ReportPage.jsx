@@ -45,6 +45,7 @@ const bumpHouseId = (id) => {
 const EMPTY_FORM = {
   name: '',
   phone: '',
+  email: '',
   ward: 6,
   tole: '',
   familySize: 4,
@@ -66,6 +67,8 @@ export default function ReportPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [coords, setCoords] = useState({ lat: null, lng: null });
   const [gpsState, setGpsState] = useState('idle'); // idle | getting | done | fail
+  const [gpsError, setGpsError] = useState('');
+  const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null); // { offline, houseId, urgency, isPotentialDuplicate }
@@ -77,7 +80,11 @@ export default function ReportPage() {
     if (synced) {
       setResult((current) =>
         current?.offline && current.clientRequestId === synced.clientRequestId
-          ? { ...current, offline: false, houseId: synced.houseId }
+          ? {
+              ...current,
+              offline: false,
+              houseId: synced.houseId,
+            }
           : current
       );
     }
@@ -124,20 +131,54 @@ export default function ReportPage() {
       vulnerable: f.vulnerable.includes(key) ? f.vulnerable.filter((x) => x !== key) : [...f.vulnerable, key],
     }));
 
-  const getGps = () => {
+  const describeGeoError = (err) => {
+    if (!err) return 'Location could not be read.';
+    if (err.code === 1) {
+      return 'Location permission is blocked. Open the browser site settings (lock/tune icon near the address bar), allow Location, then try again.';
+    }
+    if (err.code === 2) {
+      return 'Location is unavailable. Turn on Windows Location Services / device GPS, connect Wi-Fi, then try again.';
+    }
+    if (err.code === 3) {
+      return 'Location timed out. Move near a window or try again.';
+    }
+    return err.message || 'Location could not be read.';
+  };
+
+  const requestPosition = (options) =>
+    new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+
+  const getGps = async () => {
     if (!('geolocation' in navigator)) {
       setGpsState('fail');
+      setGpsError('This browser does not support location.');
+      return;
+    }
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setGpsState('fail');
+      setGpsError('Location needs HTTPS or localhost. Open the app at http://localhost:5173 or use HTTPS.');
       return;
     }
     setGpsState('getting');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: Number(pos.coords.latitude.toFixed(5)), lng: Number(pos.coords.longitude.toFixed(5)) });
-        setGpsState('done');
-      },
-      () => setGpsState('fail'),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-    );
+    setGpsError('');
+    setGpsAccuracy(null);
+    try {
+      let pos;
+      try {
+        pos = await requestPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+      } catch (firstErr) {
+        // A desktop/laptop often has no GPS; retry with network/Wi-Fi location unless permission was denied.
+        if (firstErr && firstErr.code === 1) throw firstErr;
+        pos = await requestPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 0 });
+      }
+      const accuracy = Number(pos.coords.accuracy);
+      setCoords({ lat: Number(pos.coords.latitude.toFixed(5)), lng: Number(pos.coords.longitude.toFixed(5)) });
+      setGpsAccuracy(Number.isFinite(accuracy) ? Math.round(accuracy) : null);
+      setGpsState('done');
+    } catch (err) {
+      setGpsState('fail');
+      setGpsError(describeGeoError(err));
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -153,6 +194,7 @@ export default function ReportPage() {
       clientRequestId: `report-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       reporterName: form.name.trim(),
       phone: form.phone.trim(),
+      contactEmail: form.email.trim().toLowerCase(),
       ward: form.ward,
       tole: form.tole.trim(),
       familySize: form.familySize,
@@ -187,6 +229,8 @@ export default function ReportPage() {
       setForm(EMPTY_FORM);
       setCoords({ lat: null, lng: null });
       setGpsState('idle');
+      setGpsError('');
+      setGpsAccuracy(null);
       // Offline IDs are provisional until the server accepts the queued report.
       // Online: ask the server for the next preview ID.
       if (res.offline) setHouseId((id) => bumpHouseId(id));
@@ -300,6 +344,16 @@ export default function ReportPage() {
                   onChange={(e) => setField('name', e.target.value)}
                   placeholder={t.namePh}
                   autoComplete="name"
+                />
+              </label>
+              <label className="field">
+                <span className="form-label">Email <em>optional · for relief contact only</em></span>
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setField('email', e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
                 />
               </label>
               <label className="field">
@@ -462,9 +516,15 @@ export default function ReportPage() {
               {gpsState === 'done' && (
                 <span className="gps-ok">
                   {t.gpsDone}: {coords.lat}, {coords.lng}
+                  {gpsAccuracy !== null ? ` (±${gpsAccuracy} m)` : ''}
                 </span>
               )}
-              {gpsState === 'fail' && <span className="gps-fail">{t.gpsFail}</span>}
+              {gpsState === 'fail' && (
+                <span className="gps-fail">
+                  {t.gpsFail}
+                  {gpsError ? ` — ${gpsError}` : ''}
+                </span>
+              )}
             </div>
           </section>
 

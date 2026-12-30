@@ -78,7 +78,10 @@ export const syncQueue = createAsyncThunk(
         try {
           const { data } = await api.post('/needs', payload);
           synced += 1;
-          syncedReports.push({ clientRequestId: payload.clientRequestId, houseId: data.houseId });
+          syncedReports.push({
+            clientRequestId: payload.clientRequestId,
+            houseId: data.houseId,
+          });
           dispatch(removeFromQueue(localId));
         } catch (err) {
           const status = err.response && err.response.status;

@@ -7,11 +7,12 @@ const { nextHouseId } = require('../utils/houseId');
 const router = express.Router();
 
 const URGENCY_RANK = { high: 0, medium: 1, low: 2 };
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // GET /api/needs?ward=6&status=pending  (wardAdmin only)
 router.get('/', protect, authorize('wardAdmin'), async (req, res) => {
   try {
-    const filter = {};
+    const filter = { archivedAt: null };
     if (req.query.ward) filter.ward = Number(req.query.ward);
     if (req.query.status) filter.status = req.query.status;
     if (req.query.urgency) filter.urgency = req.query.urgency;
@@ -37,6 +38,7 @@ router.post('/', async (req, res) => {
       provisionalHouseId = false,
       reporterName,
       phone,
+      contactEmail = '',
       ward = 6,
       familySize = 1,
       womanHeaded = false,
@@ -54,6 +56,10 @@ router.post('/', async (req, res) => {
     if (!phone || !String(phone).trim()) {
       return res.status(400).json({ message: 'phone is required' });
     }
+    const email = String(contactEmail || '').trim().toLowerCase();
+    if (email && !EMAIL_REGEX.test(email)) {
+      return res.status(400).json({ message: 'Provide a valid email address' });
+    }
     if (!Array.isArray(needType) || needType.length === 0) {
       return res.status(400).json({ message: 'Select at least one need' });
     }
@@ -69,11 +75,14 @@ router.post('/', async (req, res) => {
     if (finalHouseId && !/^TIK-\d{3,8}$/.test(finalHouseId)) {
       return res.status(400).json({ message: 'houseId must look like TIK-078' });
     }
-    const knownHousehold = finalHouseId && !provisionalHouseId ? await Need.exists({ houseId: finalHouseId }) : false;
+    const knownHousehold =
+      finalHouseId && !provisionalHouseId
+        ? await Need.exists({ houseId: finalHouseId, archivedAt: null })
+        : false;
     if (!knownHousehold) finalHouseId = await nextHouseId();
 
-    // Duplicate guard: same houseId already has an OPEN (pending) report
-    const openReport = await Need.exists({ houseId: finalHouseId, status: 'pending' });
+    // Duplicate guard: same houseId already has an OPEN (pending) report in this emergency
+    const openReport = await Need.exists({ houseId: finalHouseId, status: 'pending', archivedAt: null });
     const isPotentialDuplicate = Boolean(openReport);
 
     const urgency = Need.computeUrgency({
@@ -88,6 +97,7 @@ router.post('/', async (req, res) => {
       houseId: finalHouseId,
       reporterName: String(reporterName).trim(),
       phone: String(phone).trim(),
+      contactEmail: email,
       ward: Number(ward) || 6,
       familySize: Number(familySize) || 1,
       womanHeaded: Boolean(womanHeaded),
@@ -102,10 +112,10 @@ router.post('/', async (req, res) => {
       tole: String(tole || '').trim(),
     });
 
-    // Realtime: every dashboard in Tikapur gets this instantly (with sound)
+    // Let the ward dashboard react to an SOS immediately.
     await emit('new-need', need);
 
-    res.status(201).json(need);
+    res.status(201).json(need.toObject());
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

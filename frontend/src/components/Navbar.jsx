@@ -45,6 +45,7 @@ export default function Navbar() {
           </NavLink>
           <NavLink to="/report">Report Need</NavLink>
           <NavLink to="/transparency">Transparency</NavLink>
+          <NavLink to="/archive">Past Deliveries</NavLink>
           {user?.role === 'wardAdmin' && <NavLink to="/dashboard">Dashboard</NavLink>}
           {user?.role === 'volunteer' && <NavLink to="/volunteer">My Tasks</NavLink>}
         </nav>
@@ -67,9 +68,10 @@ export default function Navbar() {
               </button>
             </>
           ) : (
-            <Link to="/login" className="btn btn-outline btn-sm">
-              Ward Login
-            </Link>
+            <>
+              <Link to="/register" className="btn btn-ghost btn-sm">Register</Link>
+              <Link to="/login" className="btn btn-outline btn-sm">Login</Link>
+            </>
           )}
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { ITEM_NAMES, VULNERABLE_NAMES, NEED_TO_STOCK } from '../i18n/translations';
+import { ITEM_NAMES, VULNERABLE_NAMES, NEED_TO_STOCK, displayItemName } from '../i18n/translations';
 
-const STOCK_ITEMS = ['rice', 'dal', 'water_jar', 'tarpaulin', 'medicine_kit'];
+const FALLBACK_STOCK_ITEMS = ['rice', 'dal', 'water_jar', 'tarpaulin', 'medicine_kit'];
 
 const timeAgo = (dateStr) => {
   if (!dateStr) return '';
@@ -14,7 +14,7 @@ const timeAgo = (dateStr) => {
   return `${Math.floor(hrs / 24)}d ago`;
 };
 
-export default function NeedCard({ need, volunteers = [], onAssign, busy = false }) {
+export default function NeedCard({ need, volunteers = [], stocks = [], onAssign, busy = false }) {
   const firstNeed = (need.needType && need.needType[0]) || 'rice';
   const suggested = NEED_TO_STOCK[firstNeed] || { item: 'rice', qty: 1 };
   const [open, setOpen] = useState(false);
@@ -23,10 +23,23 @@ export default function NeedCard({ need, volunteers = [], onAssign, busy = false
   const [qty, setQty] = useState(suggested.qty);
   const [localErr, setLocalErr] = useState('');
 
+  const stockOptions = stocks.length
+    ? stocks.map((s) => ({ item: s.item, qty: s.qty, unit: s.unit }))
+    : FALLBACK_STOCK_ITEMS.map((it) => ({ item: it, qty: null, unit: '' }));
+
   // When volunteers finish loading, preselect the first one (Ram)
   useEffect(() => {
     if (!volunteerId && volunteers.length > 0) setVolunteerId(volunteers[0].id);
   }, [volunteers, volunteerId]);
+
+  // If the suggested item is not stocked (or stock was refreshed), move to an available item
+  useEffect(() => {
+    if (stocks.length === 0) return;
+    if (!stocks.some((s) => s.item === item)) {
+      const preferred = stocks.find((s) => s.item === suggested.item) || stocks.find((s) => Number(s.qty) > 0) || stocks[0];
+      if (preferred) setItem(preferred.item);
+    }
+  }, [stocks, item, suggested.item]);
 
   const submitAssign = async () => {
     const vId = volunteerId || (volunteers[0] && volunteers[0].id);
@@ -88,6 +101,7 @@ export default function NeedCard({ need, volunteers = [], onAssign, busy = false
         <div className="need-contact">
           <span>{need.reporterName}</span>
           <a href={`tel:${need.phone}`}>{need.phone}</a>
+          {need.contactEmail && <span>{need.contactEmail}</span>}
         </div>
         <span className="need-time">{timeAgo(need.createdAt)}</span>
       </div>
@@ -114,9 +128,10 @@ export default function NeedCard({ need, volunteers = [], onAssign, busy = false
                 <label>
                   Item
                   <select value={item} onChange={(e) => setItem(e.target.value)}>
-                    {STOCK_ITEMS.map((it) => (
-                      <option key={it} value={it}>
-                        {ITEM_NAMES[it] || it}
+                    {stockOptions.map((opt) => (
+                      <option key={opt.item} value={opt.item}>
+                        {displayItemName(opt.item)}
+                        {opt.qty !== null ? ` · ${opt.qty} ${opt.unit} in stock` : ''}
                       </option>
                     ))}
                   </select>

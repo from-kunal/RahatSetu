@@ -6,10 +6,11 @@
 RahatSetu is an offline-first relief coordination system for Tikapur (Ward 6 & 7, Kailali). When the Mohana river floods:
 
 1. A household **reports a need in Nepali, Tharu or Doteli** — no login, works with no network.
-2. The server **auto-triages** the report (SOS, woman-headed, elderly, pregnant, disabled, chronically ill ⇒ HIGH priority) and **flags duplicates** from the same house.
-3. The ward control room sees every open case on a **live map**, gets a **sound alert** on each new SOS, and **assigns a Red Cross volunteer** with an item and quantity.
-4. The volunteer **delivers and closes the task with the household's OTP** — which **decrements godown stock automatically**.
-5. The public **`/transparency` ledger** updates instantly: house ID, ward, need, status, date — **never names or phone numbers**.
+2. The report is accepted immediately, including SOS reports; an optional email can receive a delivery confirmation later.
+3. The server **auto-triages** the report (SOS, woman-headed, elderly, pregnant, disabled, chronically ill ⇒ HIGH priority) and **flags duplicates** from the same house.
+4. The ward control room sees every open case on a **live map**, gets a **sound alert** on each new SOS, and **assigns a Red Cross volunteer** with an item and quantity.
+5. The volunteer **uploads a handover photo and marks the task delivered** — which **decrements godown stock automatically**.
+6. The public **`/transparency` ledger** updates instantly: house ID, ward, need, status, date — **never names, phone numbers or email addresses**.
 
 ---
 
@@ -81,9 +82,13 @@ npm run dev       # http://localhost:5173
 | Volunteer — Ram | `ram@redcross.org` | `ram123` |
 | Volunteer — Sita | `sita@redcross.org` | `sita123` |
 
-**Demo OTP** for every delivery: `1234`.
-
 ---
+
+## Deploy a public prototype on Render
+
+The root `render.yaml` deploys the Node API, Socket.IO server, and built React app as one HTTPS service. In Render, create a **Blueprint** from this GitHub repository and provide `MONGO_URI` for a dedicated prototype database. Render generates `JWT_SECRET`; the Google OAuth variables are optional, but delivery emails require them. The service does not run the seed script on deploy.
+
+The Blueprint uses Render's free web-service plan, which can sleep while idle and take time to wake. For a live demonstration, upgrade the service in Render. Keep this instance on synthetic prototype data; do not use it for real household records without reviewing access controls, retention, and backups.
 
 ## What is already verified
 

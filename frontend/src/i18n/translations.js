@@ -182,6 +182,14 @@ export const ITEM_NAMES = {
   shelter: 'Shelter',
 };
 
+// Display label for both standard and custom (government-supplied) stock items.
+export const displayItemName = (item) => {
+  if (ITEM_NAMES[item]) return ITEM_NAMES[item];
+  return String(item || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
 export const VULNERABLE_NAMES = {
   elderly: 'Elderly',
   disabled: 'Disabled',
