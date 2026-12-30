@@ -36,7 +36,8 @@ RahatSetu/
 │   └── src/
 │       ├── config/db.js      mongoose connection
 │       ├── models/           User, Need, Stock, Distribution, Shelter, Alert
-│       ├── routes/           auth, needs, stocks, distributions, dashboard, shelters, public
+│       ├── routes/           API paths, middleware and controller bindings
+│       ├── controllers/      auth, needs, stocks, distributions, dashboard, shelters, public logic
 │       ├── middleware/auth.js  JWT verify (protect) + role gate (authorize)
 │       ├── utils/            seed.js, houseId.js, items.js, smoke-test.js
 │       └── socket.js         Socket.io init + safe emit helper

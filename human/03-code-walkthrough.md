@@ -50,64 +50,21 @@ Each model is small and declarative. Things worth knowing:
 - **`Distribution.js`** — links a `Need` and a `User` (volunteer); holds `item`, `qty`, `otp` (default `'1234'`), `status`, `photoUrl`, `deliveredAt`.
 - **`Shelter.js`**, **`Alert.js`** — plain data holders.
 
-### Routes (`src/routes/`)
+### Routes and controllers (`src/routes/`, `src/controllers/`)
 
-All route files export an Express `Router`. Pattern: validate input → act on models → `emit(...)` → respond with JSON. Errors are caught per-route and returned as `{ message }`.
+Routes export Express routers and declare endpoint paths, HTTP methods, and authentication/role middleware. They bind each endpoint to a named handler from the matching controller. Controllers own request validation, database operations, side effects (such as Socket.IO events and email), and JSON responses.
 
-#### `routes/auth.js`
-| Endpoint | Key lines | Notes |
+| Route module | Controller | Domain |
 | --- | --- | --- |
-| `POST /register` | line 8 | Validates name/email/password (≥ 6 chars), 409 on duplicate email, role defaults to `citizen`, returns `{ token, user }` (201). |
-| `POST /login` | line 36 | `select('+password')` to get the hash, `matchPassword`, 401 with a deliberately vague message on failure. |
-| `GET /me` | line 52 | Returns `req.user`. |
-| `GET /volunteers` | line 55 | Admin-only; returns `{ id, name, email, phone, ward }` — used by the Assign dropdown so volunteers are never hard-coded in the frontend. |
+| `routes/auth.js` | `controllers/auth.controller.js` | Registration, verification, login, volunteers, and initial-admin setup |
+| `routes/needs.js` | `controllers/needs.controller.js` | Public need intake, need listing, and status changes |
+| `routes/distributions.js` | `controllers/distributions.controller.js` | Assignments, volunteer tasks, and delivery completion |
+| `routes/stocks.js` | `controllers/stocks.controller.js` | Stock listing, receipt, and quantity adjustments |
+| `routes/dashboard.js` | `controllers/dashboard.controller.js` | Dashboard summary and archive operations |
+| `routes/shelters.js` | `controllers/shelters.controller.js` | Public shelter listing and admin shelter creation |
+| `routes/public.js` | `controllers/public.controller.js` | Transparency, public alerts, and house-ID lookup |
 
-#### `routes/needs.js` — the heart of intake
-- `GET /` (line 12, admin-only): filters by `ward`, `status`, `urgency` query params, then sorts in JS: urgency rank (high=0, medium=1, low=2) first, newest first within the same urgency. Sorting in JS keeps the rule readable and is fine at ward scale.
-- `POST /` (line 33, **public**):
-  1. Validates `reporterName`, `phone`, `needType` (non-empty, all in `NEED_TYPES`). Unknown vulnerability keys are silently filtered out.
-  2. `houseId`: use the supplied one (uppercased) or generate via `nextHouseId()`. Offline reports carry the ID shown on the form, so the server accepts it.
-  3. **Duplicate check** (line 72): `Need.exists({ houseId, status: 'pending' })` → `isPotentialDuplicate`. Deliberately only `pending`: an already-assigned or delivered house reporting again is a new (follow-up) request, not a duplicate.
-  4. **Urgency** (line 74): `Need.computeUrgency(...)`.
-  5. Creates the need and **emits `new-need`** (line 101) before responding 201.
-- `PUT /:id/status` (line 110, admin-only): only `pending|assigned|delivered`; sets `deliveredAt` when delivered; emits `need-updated`.
-
-**Why public `POST /needs`:** a flood-affected household must never be blocked by a login screen. Abuse control (rate limiting) is a known production gap, listed in the roadmap.
-
-#### `routes/distributions.js` — assignment + OTP closure
-- `GET /mine` (line 13, volunteer): `Distribution.find({ volunteerId: req.user._id }).populate('needId')` — this is the volunteer's task list. `.lean()` for speed.
-- `GET /` (line 22, admin): everything, populated.
-- `POST /assign` (line 33, admin): validates ids and `qty > 0`; rejects if the need is already delivered; requires the target user to actually have role `volunteer`; normalises the item name with `normalizeItem` (`water → water_jar`, `medicine → medicine_kit`, `shelter → tarpaulin`); creates the `Distribution` with `otp: '1234'`; flips the need to `assigned`; emits `need-updated` (line 61); returns the populated distribution.
-- `PUT /:id/deliver` (line 75, volunteer or admin):
-  1. Not found → 404; already delivered → 400.
-  2. **Ownership check**: `String(distribution.volunteerId) === String(req.user._id)` unless the caller is a wardAdmin → else 403. (A volunteer cannot close someone else's task even with the OTP.)
-  3. **OTP check**: `String(otp).trim() !== String(distribution.otp)` → 400 "Invalid OTP".
-  4. Marks distribution delivered (`deliveredAt`, `photoUrl`), marks the need delivered and emits `need-updated`.
-  5. **Stock decrement**: finds the stock row for the normalised item, `qty = Math.max(0, qty - distribution.qty)` (clamped so the demo never goes negative), saves, emits `stock-updated`.
-  6. Returns the populated distribution (so the frontend slice can update the task and the need in one step).
-
-**Why OTP here:** it is the single point that turns "volunteer says delivered" into "verified delivered" and triggers stock + transparency updates. Keeping all three side effects in one request makes the demo atomic from the user's point of view.
-
-#### `routes/stocks.js`
-- `GET /` (line 11, any authenticated user).
-- `POST /` (line 17, admin): validates item against the allow-list and `qty > 0`; if a row for `{ item, warehouse }` exists it increments, otherwise creates. Emits `stock-updated` (line 39). Returns 201 either way.
-- `PUT /:id` (line 48, admin): `{ qty }` sets absolute, `{ delta }` applies relative (clamped at 0). Emits `stock-updated` (line 67). Useful for stock-take corrections; the automatic decrement on delivery lives in `distributions.js`.
-
-#### `routes/dashboard.js`
-`GET /summary` (line 10, admin): runs seven queries in `Promise.all` — counts by status, high-urgency-and-not-delivered count (`priorityCount`), stocks, shelters — and computes `servedPercent`. Optional `?ward=` narrows the counts. Returns the exact shape the dashboard summary cards and shelter bars need.
-
-#### `routes/shelters.js`
-`GET /` public (shelter locations and occupancy are public safety info); `POST /` admin-only.
-
-#### `routes/public.js` — the privacy boundary
-- `GET /transparency` (line 15): the most important read in the project. `Promise.all` of:
-  1. `Need.find({}, { houseId, ward, needType, status, deliveredAt, createdAt, _id: 0 })` — explicit projection, then mapped down to **exactly five keys**.
-  2. Per-ward aggregation (`$group` by ward with `$cond` sums for delivered/assigned/pending).
-  3. Stock remaining (`item, qty, unit` only).
-  4. Delivered-stock aggregation: `Distribution.aggregate([{ $match: { status: 'delivered' } }, { $group: { _id: '$item', qty: { $sum: '$qty' } } }])` — "where the relief went".
-  5. Newest `updatedAt` for the "last updated" label.
-- `GET /alerts` (line 91): latest 5 alerts, newest first.
-- `GET /next-house-id` (line 101): calls the same `nextHouseId()` helper the POST uses, so the form can show `TIK-061` before submitting.
+For example, `routes/distributions.js` keeps the endpoint and access policy readable, while `controllers/distributions.controller.js` implements the assignment or delivery workflow. When adding an endpoint, put its handler in the appropriate controller and wire it from the router; keep business logic out of route declarations.
 
 ### Utilities (`src/utils/`)
 
@@ -190,12 +147,12 @@ All route files export an Express `Router`. Pattern: validate input → act on m
 | I want to… | Do this |
 | --- | --- |
 | Change the triage rule | Edit `Need.computeUrgency` in `backend/src/models/Need.js:38` (and, for the offline preview only, `estimateUrgency` in `frontend/src/pages/ReportPage.jsx`). Nothing else hard-codes urgency. |
-| Add a new need type (e.g. `blanket`) | Add it to `NEED_TYPES` in `models/Need.js`; map it in `backend/src/utils/items.js`; add a stock item enum in `models/Stock.js` + `ITEMS` in `routes/stocks.js`; add a label in `i18n/translations.js` (`labels.ne/tharu/doteli`, `ITEM_NAMES`, `NEED_TO_STOCK`); add it to `NEED_OPTIONS` in `ReportPage.jsx` and `STOCK_ITEMS` in `NeedCard.jsx`. |
-| Change the demo OTP | `otp: '1234'` in `routes/distributions.js` (assign) and in `seed.js`; the hint text in `VolunteerPage.jsx`. For real OTPs, generate a random 4–6 digit code in assign and send it via SMS. |
+| Add a new need type (e.g. `blanket`) | Add it to `NEED_TYPES` in `models/Need.js`; map it in `backend/src/utils/items.js`; update the stock model and matching controller validation; add a label in `i18n/translations.js` (`labels.ne/tharu/doteli`, `ITEM_NAMES`, `NEED_TO_STOCK`); add it to `NEED_OPTIONS` in `ReportPage.jsx` and `STOCK_ITEMS` in `NeedCard.jsx`. |
+| Change distribution behavior | Update the matching handler in `backend/src/controllers/distributions.controller.js`; keep endpoint paths and middleware in `backend/src/routes/distributions.js`. |
 | Add another ward (e.g. Ward 8) | Backend already accepts any ward number. Add `8` to `WARDS` in `ReportPage.jsx`, add options in the dashboard/transparency filters, and extend `seed.js`. |
 | Add a language | Add a `labels.xx` block with the same keys, add it to `LANGS`, add an `xx` column to `EN` if needed. |
 | Change the map centre / zoom | `TIKAPUR_CENTER` and `zoom` in `components/MapView.jsx`. |
-| Add an API endpoint | New router file in `backend/src/routes/`, mount it in `server.js`, add a thunk + slice field in `frontend/src/store/slices/`, call it from the page. |
+| Add an API endpoint | Add a controller handler in `backend/src/controllers/`, wire it from a router in `backend/src/routes/`, mount the router in `server.js`, then add a thunk + slice field in `frontend/src/store/slices/` if the UI needs it. |
 | Reset demo data | `cd backend && npm run seed` (backend can keep running; just refresh the browser). |
 | Run the automated checks | `cd backend && npm test` (needs no local MongoDB — it starts an in-memory one). |
 
@@ -203,7 +160,7 @@ All route files export an Express `Router`. Pattern: validate input → act on m
 
 ## 4. Coding conventions used
 
-- **Backend:** CommonJS (`require`), one router per resource, `try/catch` per route returning `{ message }`, `emit(...)` after the DB write and before `res.json`. No business logic in the frontend that the server doesn't also enforce.
+- **Backend:** CommonJS (`require`), one router and controller per resource. Routes define paths and middleware; controllers handle requests, persistence, side effects, and JSON responses. No business logic in the frontend that the server doesn't also enforce.
 - **Frontend:** function components + hooks only; server state in Redux thunks; component-local state for form input, filters, toasts; socket listeners always paired with `socket.off` in the effect cleanup; no `any`-style defensive coding around things the server guarantees, but graceful fallbacks for network failure.
 - **Naming:** `needType` values are English tokens (`rice`, `water`, …) in the DB and API; every human-facing label goes through `i18n/translations.js`. UI copy for responders (dashboard, volunteer, transparency) is English; citizen-facing report/home copy is localized.
-- **Comments:** only where the *why* isn't obvious — the triage rule, the offline queue retry semantics, the OTP gate, the PII redaction. No narration of obvious code.
+- **Comments:** only where the *why* isn't obvious — the triage rule, the offline queue retry semantics, and PII redaction. No narration of obvious code.

@@ -136,7 +136,7 @@ None of these block the hackathon demo; all are listed so the team can talk abou
 | --- | --- |
 | Understand the triage rule | `backend/src/models/Need.js` (`computeUrgency`) |
 | Understand offline-first | `frontend/src/store/slices/offlineSlice.js`, `frontend/src/store/slices/needsSlice.js`, `frontend/src/hooks/useOfflineQueue.js`, `frontend/src/pages/ReportPage.jsx` |
-| Understand the demo flow | `backend/src/utils/smoke-test.js` (it literally walks the demo), `backend/src/routes/distributions.js` |
+| Understand the demo flow | `backend/src/utils/smoke-test.js` (it literally walks the demo), `backend/src/controllers/distributions.controller.js` |
 | Change the UI | `frontend/src/styles.css`, then the page in `frontend/src/pages/` |
 | Change the seed data | `backend/src/utils/seed.js` (`openSpecs` and the delivered loop) |
 | Run the demo | [01-pitch-and-demo.md](01-pitch-and-demo.md), [04-runbook-and-troubleshooting.md](04-runbook-and-troubleshooting.md) |
