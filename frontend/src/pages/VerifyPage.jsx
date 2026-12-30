@@ -22,7 +22,7 @@ export default function VerifyPage() {
       localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
       reconnectSocket();
-      navigate(location.state?.from || '/', { replace: true });
+      navigate('/');
     } catch {
       // The auth slice exposes the error.
     }
@@ -43,7 +43,7 @@ export default function VerifyPage() {
       <div className="login-head">
         <span className="eyebrow">Email verification</span>
         <h1>Enter your OTP</h1>
-        <p>{location.state?.message || 'Enter the 6-digit code sent to your email. The code expires in 10 minutes.'}</p>
+        <p>The code expires in 10 minutes.</p>
       </div>
       <form className="card login-form" onSubmit={submit}>
         <label className="field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
