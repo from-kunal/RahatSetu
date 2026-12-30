@@ -31,7 +31,11 @@ export default function RegisterPage() {
     }
     try {
       await dispatch(register({ ...form, phone })).unwrap();
-      navigate('/verify-email', { state: { email: form.email.trim().toLowerCase() } });
+      navigate('/login', {
+        state: {
+          message: 'Account created. You can log in now. Verify your email before an admin promotes you to volunteer.',
+        },
+      });
     } catch {
       // The auth slice exposes the error.
     }
@@ -42,7 +46,7 @@ export default function RegisterPage() {
       <div className="login-head">
         <span className="eyebrow">Citizen account</span>
         <h1>Create an account</h1>
-        <p>Register with your email. A 6-digit verification code will be sent before login.</p>
+        <p>Register and log in right away. Email verification is needed before an admin can promote you to volunteer.</p>
       </div>
       <form className="card login-form" onSubmit={submit}>
         <label className="field"><span>Full name</span><input name="name" type="text" autoComplete="name" value={form.name} onChange={update} required /></label>

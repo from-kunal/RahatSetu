@@ -214,13 +214,24 @@ const main = async () => {
     const regOtp = (global.__RAHAT_TEST_EMAILS || [])
       .find((message) => message.to === 'citizen@test.np')
       ?.text.match(/\b\d{6}\b/)?.[0];
-    check('register creates an unverified citizen and sends a 6-digit email OTP', reg.status === 201 && !reg.body.token && reg.body.requiresVerification && !!regOtp && reg.body.user.role === 'citizen');
+    check('register creates an unverified citizen and sends a 6-digit email OTP', reg.status === 201 && !reg.body.token && reg.body.emailVerificationSent && !!regOtp && reg.body.user.role === 'citizen');
+    const unverifiedLogin = await req('POST', '/auth/login', {
+      body: { email: 'citizen@test.np', password: 'secret1' },
+    });
+    const stillUnverified = await User.findOne({ email: 'citizen@test.np' }).select('verified').lean();
+    check(
+      'registered user can log in before email verification',
+      unverifiedLogin.status === 200 &&
+        !!unverifiedLogin.body.token &&
+        unverifiedLogin.body.user.email === 'citizen@test.np' &&
+        stillUnverified?.verified === false
+    );
     const verifiedReg = await req('POST', '/auth/verify-email', { body: { email: 'citizen@test.np', otp: regOtp } });
     check('email OTP verification activates the account and returns a login token', verifiedReg.status === 200 && !!verifiedReg.body.token && verifiedReg.body.user.email === 'citizen@test.np');
     const escalate = await req('POST', '/auth/register', {
       body: { name: 'Sneaky Caller', email: 'sneaky@test.np', password: 'secret1', role: 'wardAdmin', phone: '9812345679' },
     });
-    check('public register cannot self-assign wardAdmin (forced citizen)', escalate.status === 201 && escalate.body.user.role === 'citizen' && escalate.body.requiresVerification);
+    check('public register cannot self-assign wardAdmin (forced citizen)', escalate.status === 201 && escalate.body.user.role === 'citizen');
 
     const noToken = await req('GET', '/needs');
     check('GET /needs without token -> 401', noToken.status === 401);

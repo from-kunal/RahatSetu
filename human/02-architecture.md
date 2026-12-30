@@ -163,8 +163,8 @@ Auth column: **Public** = no token; **Auth** = any logged-in user; **Admin** = `
 
 | # | Method & path | Auth | Request body / query | Success response | Side effects |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `POST /auth/register` | Public | `{ name, email, password, role?, ward?, phone? }` | `201 { token, user }` | — |
-| 2 | `POST /auth/login` | Public | `{ email, password }` | `200 { token, user }` (user has `role`) | — |
+| 1 | `POST /auth/register` | Public | `{ name, email, password, role?, ward?, phone? }` | `201 { user, emailVerificationSent }` | Creates a citizen; login is allowed immediately, while email verification is needed for volunteer promotion |
+| 2 | `POST /auth/login` | Public | `{ email, password }` | `200 { token, user }` (user has `role`; verification is not required) | — |
 | 3 | `GET /auth/me` | Auth | — | `{ user }` | — |
 | 4 | `GET /auth/volunteers` | Admin | — | `[{ id, name, email, phone, ward }]` | fills the Assign dropdown |
 | 5 | `GET /needs?ward=6&status=pending` | Admin | optional `ward`, `status`, `urgency` | `[Need]` sorted high-urgency first, then newest | — |
@@ -334,7 +334,7 @@ JWT payload `{ id, role }`, signed with `JWT_SECRET`, 7-day expiry, sent as `Aut
 
 - **Data minimisation on the public API** — projection-based, tested.
 - **PII scoping** — `reporterName` and `phone` are returned to ward admins and assigned volunteers for delivery. `contactEmail` is limited to ward admins and never sent to volunteers or public endpoints. Realtime events are room-scoped: only admin-authenticated sockets receive the full need; every other socket gets an allow-listed summary without personal details. Public pages only use the event as a signal to re-fetch the PII-free transparency endpoint.
-- **Report contact email** — optional email is stored as contact information only; the Report Need form does not send or require a report-time OTP. Account registration still verifies email separately.
+- **Report contact email** — optional email is stored as contact information only; the Report Need form does not send or require a report-time OTP. Account email verification is optional for login but required before an admin can promote a citizen to volunteer.
 - **Passwords** — bcrypt (10 rounds), `select: false`, never serialised.
 - **OTP gate** — delivery can only be closed by the assigned volunteer (or admin) with the correct OTP; the OTP is per-distribution (fixed `1234` for the demo, generated per row in the schema).
 - **Role checks on every write** — assign/stock/shelter are admin-only; deliver checks ownership, not just role.

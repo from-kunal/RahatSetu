@@ -154,9 +154,9 @@ const register = async (req, res) => {
     );
     await sendOtpEmail(String(email).toLowerCase(), otp);
     res.status(201).json({
-      message: 'Account created. Check email for your 6-digit verification code.',
+      message: 'Account created. You can log in now; verify your email to become eligible for volunteer promotion.',
       user: user.toPublic(),
-      requiresVerification: true,
+      emailVerificationSent: true,
     });
   } catch (err) {
     if (req.body && req.body.email) {
@@ -223,9 +223,6 @@ const login = async (req, res) => {
     const user = await User.findOne({ email: normalizedEmail }).select('+password');
     if (!user || !(await user.matchPassword(password))) {
       return res.status(401).json({ message: 'Invalid email or password' });
-    }
-    if (!user.verified) {
-      return res.status(403).json({ message: 'Please verify your email before logging in', requiresVerification: true });
     }
     const token = signToken(user);
     res.json({ token, user: user.toPublic() });
