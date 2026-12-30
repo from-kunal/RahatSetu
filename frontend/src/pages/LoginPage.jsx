@@ -50,7 +50,7 @@ export default function LoginPage() {
       <div className="login-head">
         <span className="eyebrow">Responder access</span>
         <h1>Ward &amp; volunteer login</h1>
-        <p>Sign in with any registered account using its email and password.</p>
+        <p>Citizen, volunteer, and ward member accounts can sign in right after registration using email and password.</p>
       </div>
 
       <form className="card login-form" onSubmit={handleSubmit}>
@@ -81,7 +81,7 @@ export default function LoginPage() {
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
           {loading ? 'Logging in...' : 'Login'}
         </button>
-        <p className="login-note">New citizen? <Link to="/register" state={from ? { from } : undefined}>Create an account</Link></p>
+        <p className="login-note">New here? <Link to="/register" state={from ? { from } : undefined}>Create an account</Link></p>
         <p className="login-note">Already registered? <Link to="/verify-email">Verify email to become eligible for volunteer promotion</Link></p>
         <p className="login-note">Reports require an account and login. Public transparency is available without an account.</p>
       </form>
