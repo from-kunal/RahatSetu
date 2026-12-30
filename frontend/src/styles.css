@@ -955,6 +955,13 @@ input::placeholder {
   color: #a8a29e;
 }
 
+.otp-input {
+  text-align: center;
+  letter-spacing: 0.35em;
+  font-size: 20px;
+  font-weight: 700;
+}
+
 .form-err {
   color: #b91c1c;
   background: var(--red-soft);

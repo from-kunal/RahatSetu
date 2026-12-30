@@ -47,7 +47,7 @@ export default function VerifyPage() {
       </div>
       <form className="card login-form" onSubmit={submit}>
         <label className="field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-        <label className="field"><span>6-digit code</span><input inputMode="numeric" pattern="[0-9]{6}" maxLength="6" value={otp} onChange={(event) => setOtp(event.target.value)} required /></label>
+        <label className="field"><span>6-digit code</span><input className="otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" value={otp} onChange={(event) => setOtp(event.target.value)} required /></label>
         {message && <p className="form-success">{message}</p>}
         {error && <p className="form-err">{error}</p>}
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>{loading ? 'Verifying...' : 'Verify account'}</button>
