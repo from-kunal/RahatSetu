@@ -441,6 +441,23 @@ select {
   gap: 10px;
 }
 
+.nav-github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--ink-soft);
+  text-decoration: none;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.nav-github:hover {
+  color: var(--crimson);
+  background: var(--crimson-soft);
+}
+
 .nav-user {
   display: flex;
   align-items: center;
