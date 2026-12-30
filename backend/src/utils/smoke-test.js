@@ -162,7 +162,7 @@ const main = async () => {
       )
     );
     check('transparency: stockUsed aggregated from delivered distributions', t0.body.stockUsed.some((s) => s.item === 'rice' && s.qty > 0));
-    check('transparency: stockRemaining shows rice 800 kg', t0.body.stockRemaining.some((s) => s.item === 'rice' && s.qty === 800 && s.unit === 'kg'));
+    check('transparency: no stock entries before the admin sets stock', t0.body.stockRemaining.length === 0, JSON.stringify(t0.body.stockRemaining));
 
     // ---------- 2. Auth + role guards ----------
     console.log('\n2. Auth and role guards');
@@ -238,6 +238,50 @@ const main = async () => {
     const ram = volunteers.body.find((v) => v.email === 'ram@redcross.org');
     const sita = volunteers.body.find((v) => v.email === 'sita@redcross.org');
 
+    // Admin promotes any registered, verified login user to volunteer
+    const allUsers = await req('GET', '/auth/users', { token: adminToken });
+    check(
+      'admin can list all registered users for role management',
+      allUsers.status === 200 && allUsers.body.some((u) => u.email === 'citizen@test.np' && u.role === 'citizen') && !allUsers.body.some((u) => 'password' in u)
+    );
+    const usersAsVolunteer = await req('GET', '/auth/users', { token: ramToken });
+    check('volunteer cannot list users -> 403', usersAsVolunteer.status === 403);
+    const promoteAsVolunteer = await req('PUT', `/auth/users/${verifiedReg.body.user.id}/role`, {
+      token: ramToken,
+      body: { role: 'volunteer' },
+    });
+    check('volunteer cannot promote users -> 403', promoteAsVolunteer.status === 403);
+    const promoteToAdmin = await req('PUT', `/auth/users/${verifiedReg.body.user.id}/role`, {
+      token: adminToken,
+      body: { role: 'wardAdmin' },
+    });
+    check('role endpoint rejects wardAdmin self-assignment -> 400', promoteToAdmin.status === 400);
+    const promoteCitizen = await req('PUT', `/auth/users/${verifiedReg.body.user.id}/role`, {
+      token: adminToken,
+      body: { role: 'volunteer' },
+    });
+    check(
+      'admin makes a registered citizen a volunteer',
+      promoteCitizen.status === 200 && promoteCitizen.body.user.role === 'volunteer' && promoteCitizen.body.user.email === 'citizen@test.np'
+    );
+    const volunteersAfterPromote = await req('GET', '/auth/volunteers', { token: adminToken });
+    check('promoted user appears in the volunteer list immediately', volunteersAfterPromote.body.length === 3 && volunteersAfterPromote.body.some((v) => v.email === 'citizen@test.np'));
+    const promoteUnverified = await req('PUT', `/auth/users/${escalate.body.user.id}/role`, {
+      token: adminToken,
+      body: { role: 'volunteer' },
+    });
+    check('unverified user cannot become a volunteer -> 409', promoteUnverified.status === 409);
+    const changeAdminRole = await req('PUT', `/auth/users/${bootstrap.body.user.id}/role`, {
+      token: adminToken,
+      body: { role: 'citizen' },
+    });
+    check('admin accounts cannot be changed through the role endpoint -> 403', changeAdminRole.status === 403);
+    const demoteCitizen = await req('PUT', `/auth/users/${verifiedReg.body.user.id}/role`, {
+      token: adminToken,
+      body: { role: 'citizen' },
+    });
+    check('admin can return a volunteer to citizen', demoteCitizen.status === 200 && demoteCitizen.body.user.role === 'citizen');
+
     // A second socket that authenticates as wardAdmin: should join the "admins" room
     const adminEvents = { newNeed: [], needUpdated: [] };
     adminSocket = io(BASE, { transports: ['websocket'], reconnection: false, auth: { token: adminToken } });
@@ -292,7 +336,14 @@ const main = async () => {
     );
 
     // ---------- 4. Admin assigns Ram ----------
-    console.log('\n4. Ward admin assigns Ram (25kg rice)');
+    console.log('\n4. Ward admin sets stock, then assigns Ram (25kg rice)');
+    const setRiceStock = await req('POST', '/stocks', { token: adminToken, body: { item: 'rice', qty: 800, unit: 'kg' } });
+    check('admin sets the initial rice stock (800 kg)', setRiceStock.status === 201 && setRiceStock.body.qty === 800);
+    const tAfterStockSet = await req('GET', '/public/transparency');
+    check(
+      'transparency remaining stock shows only the admin-set entry',
+      tAfterStockSet.body.stockRemaining.length === 1 && tAfterStockSet.body.stockRemaining[0].item === 'rice' && tAfterStockSet.body.stockRemaining[0].qty === 800
+    );
     const noOilStock = await req('POST', '/distributions/assign', {
       token: adminToken,
       body: { needId, volunteerId: ram.id, item: 'oil', qty: 1 },
@@ -325,6 +376,8 @@ const main = async () => {
     check('Ram sees the task in /distributions/mine', ramTasks.status === 200 && ramTasks.body.some((t) => t._id === distId && t.needId.houseId === 'TIK-061'));
     check('volunteer task list has no delivery OTP', ramTasks.body.every((t) => !('otp' in t)));
     check('volunteer task list does not expose household email', ramTasks.body.every((t) => !('contactEmail' in t.needId)));
+    const demoteBusyVolunteer = await req('PUT', `/auth/users/${ram.id}/role`, { token: adminToken, body: { role: 'citizen' } });
+    check('volunteer with an assigned delivery cannot be demoted -> 409', demoteBusyVolunteer.status === 409);
 
     // ---------- 5. Ram delivers with photo proof, without OTP ----------
     console.log('\n5. Ram marks delivered with photo proof');
@@ -421,7 +474,7 @@ const main = async () => {
     console.log('\n8. Dashboard summary and admin-only writes');
     const summary = await req('GET', '/dashboard/summary', { token: adminToken });
     check('summary: total 63, delivered 46, priorityCount 4', summary.body.total === 63 && summary.body.delivered === 46 && summary.body.priorityCount === 4, JSON.stringify(summary.body));
-    check('summary includes stockLeft and shelters', Array.isArray(summary.body.stockLeft) && summary.body.stockLeft.length === 5 && summary.body.shelters.length === 3);
+    check('summary includes stockLeft and shelters', Array.isArray(summary.body.stockLeft) && summary.body.stockLeft.length === 1 && summary.body.stockLeft[0].item === 'rice' && summary.body.stockLeft[0].qty === 775 && summary.body.shelters.length === 3);
     const volSummary = await req('GET', '/dashboard/summary', { token: ramToken });
     check('summary forbidden for volunteer -> 403', volSummary.status === 403);
 
@@ -474,6 +527,14 @@ const main = async () => {
       body: { items: [{ item: 'rice', qty: 1, unit: 'kg' }] },
     });
     check('volunteer PUT /stocks/setup -> 403', setupVol.status === 403);
+    const zeroSetup = await req('PUT', '/stocks/setup', {
+      token: adminToken,
+      body: { items: [{ item: 'oil', qty: 0, unit: 'litre' }] },
+    });
+    check(
+      'setup with qty 0 creates no entry for a new item',
+      zeroSetup.status === 200 && !zeroSetup.body.some((s) => s.item === 'oil')
+    );
 
     const addCustom = await req('POST', '/stocks', {
       token: adminToken,
@@ -505,6 +566,9 @@ const main = async () => {
         assignCustom.body.qty === 5,
       JSON.stringify(assignCustom.body)
     );
+    const blanketStock = (await req('GET', '/stocks', { token: adminToken })).body.find((s) => s.item === 'blanket');
+    const deleteWhileAssigned = await req('DELETE', `/stocks/${blanketStock._id}`, { token: adminToken });
+    check('stock entry cannot be removed while a delivery is assigned -> 409', deleteWhileAssigned.status === 409);
     const deliverCustom = await req('PUT', `/distributions/${assignCustom.body._id}/deliver`, {
       token: ramToken,
       body: { photoUrl: PROOF_PHOTO },
@@ -512,6 +576,14 @@ const main = async () => {
     check('custom item delivery decrements its stock', deliverCustom.status === 200 && deliverCustom.body.status === 'delivered');
     const stocksAfterCustom = await req('GET', '/stocks', { token: adminToken });
     check('blanket stock 50 -> 45 after delivery', stocksAfterCustom.body.find((s) => s.item === 'blanket').qty === 45);
+    const deleteAsVolunteer = await req('DELETE', `/stocks/${blanketStock._id}`, { token: ramToken });
+    check('volunteer DELETE /stocks/:id -> 403', deleteAsVolunteer.status === 403);
+    const deleteBlanket = await req('DELETE', `/stocks/${blanketStock._id}`, { token: adminToken });
+    const stocksAfterDelete = await req('GET', '/stocks', { token: adminToken });
+    check(
+      'admin removes a stock entry entirely',
+      deleteBlanket.status === 200 && !stocksAfterDelete.body.some((s) => s.item === 'blanket')
+    );
 
     const clear = await req('POST', '/dashboard/clear', {
       token: adminToken,

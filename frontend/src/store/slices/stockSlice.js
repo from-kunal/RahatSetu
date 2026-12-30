@@ -19,6 +19,15 @@ export const addStock = createAsyncThunk('stock/addStock', async (payload, { rej
   }
 });
 
+export const deleteStock = createAsyncThunk('stock/deleteStock', async (stockId, { rejectWithValue }) => {
+  try {
+    const { data } = await api.delete(`/stocks/${stockId}`);
+    return data;
+  } catch (err) {
+    return rejectWithValue(apiError(err, 'Could not remove stock entry'));
+  }
+});
+
 // PUT /api/stocks/setup - admin sets starting/corrected quantities for the godown
 export const saveStockSetup = createAsyncThunk('stock/saveStockSetup', async (payload, { rejectWithValue }) => {
   try {
@@ -32,6 +41,10 @@ export const saveStockSetup = createAsyncThunk('stock/saveStockSetup', async (pa
 const upsertStock = (state, stock) => {
   if (!stock || !stock._id) return;
   const idx = state.list.findIndex((s) => s._id === stock._id);
+  if (stock.deleted) {
+    if (idx >= 0) state.list.splice(idx, 1);
+    return;
+  }
   if (idx >= 0) state.list[idx] = { ...state.list[idx], ...stock };
   else state.list.push(stock);
 };
@@ -61,6 +74,9 @@ const stockSlice = createSlice({
       })
       .addCase(addStock.fulfilled, (state, action) => {
         upsertStock(state, action.payload);
+      })
+      .addCase(deleteStock.fulfilled, (state, action) => {
+        state.list = state.list.filter((s) => s._id !== action.payload._id);
       })
       .addCase(saveStockSetup.fulfilled, (state, action) => {
         state.loaded = true;

@@ -6,6 +6,7 @@ import socket from '../services/socket';
 import MapView from '../components/MapView';
 import NeedCard from '../components/NeedCard';
 import StockManager from '../components/StockManager';
+import UserRoleManager from '../components/UserRoleManager';
 import ClearDashboardPanel from '../components/ClearDashboardPanel';
 import { fetchNeeds, prependNeed, applyNeedUpdated, clearNeeds } from '../store/slices/needsSlice';
 import { fetchStocks, applyStockUpdated } from '../store/slices/stockSlice';
@@ -61,16 +62,22 @@ export default function DashboardPage() {
     }
   }, []);
 
+  const fetchVolunteers = useCallback(async () => {
+    try {
+      const { data } = await api.get('/auth/volunteers');
+      setVolunteers(data || []);
+    } catch {
+      // keep the last good volunteer list for the assign dropdown
+    }
+  }, []);
+
   // Initial loads
   useEffect(() => {
     dispatch(fetchStocks());
     dispatch(fetchShelters());
     fetchSummary();
-    api
-      .get('/auth/volunteers')
-      .then((res) => setVolunteers(res.data || []))
-      .catch(() => {});
-  }, [dispatch, fetchSummary]);
+    fetchVolunteers();
+  }, [dispatch, fetchSummary, fetchVolunteers]);
 
   // Reload the list whenever filters change
   useEffect(() => {
@@ -250,6 +257,14 @@ export default function DashboardPage() {
           <span className="muted">Initial quantities are set by admin · updates automatically when a delivery is confirmed</span>
         </div>
         <StockManager stocks={stocks} loaded={stocksLoaded} onToast={setToast} />
+      </section>
+
+      <section className="section-block">
+        <div className="block-head">
+          <h2>Users &amp; volunteers</h2>
+          <span className="muted">Make any registered, email-verified user a volunteer · takes effect immediately</span>
+        </div>
+        <UserRoleManager onToast={setToast} onChanged={fetchVolunteers} />
       </section>
 
       <div className="dash-grid">

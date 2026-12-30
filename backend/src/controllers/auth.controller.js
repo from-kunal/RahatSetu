@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const User = require('../models/User');
 const Otp = require('../models/Otp');
+const Distribution = require('../models/Distribution');
 const SystemState = require('../models/SystemState');
 const { signToken } = require('../middleware/auth');
 const { sendOtpEmail } = require('../services/email.service');
@@ -240,4 +241,49 @@ const getVolunteers = async (req, res) => {
   res.json(volunteers.map((v) => ({ id: v._id, name: v.name, email: v.email, phone: v.phone, ward: v.ward })));
 };
 
-module.exports = { bootstrapAdmin, register, verifyEmail, resendOtp, login, getMe, getVolunteers };
+// GET /api/auth/users - wardAdmin only: every registered login account, for role management
+const getUsers = async (req, res) => {
+  const users = await User.find().select('-password').sort({ role: 1, name: 1 }).lean();
+  res.json(users.map((u) => ({ ...u, id: u._id })));
+};
+
+// PUT /api/auth/users/:id/role - wardAdmin only: make a registered user a
+// volunteer, or return a volunteer to citizen. Admin accounts are never
+// changed here, and a volunteer with assigned deliveries cannot be demoted.
+const updateUserRole = async (req, res) => {
+  try {
+    const { role } = req.body;
+    if (!['volunteer', 'citizen'].includes(role)) {
+      return res.status(400).json({ message: 'role must be volunteer or citizen' });
+    }
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ message: 'You cannot change your own role' });
+    }
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ message: 'User not found' });
+    if (target.role === 'wardAdmin') {
+      return res.status(403).json({ message: 'Administrator accounts cannot be changed here' });
+    }
+    if (target.role === role) return res.json({ user: target.toPublic() });
+    if (role === 'volunteer' && !target.verified) {
+      return res.status(409).json({ message: 'This user must verify their email before becoming a volunteer' });
+    }
+    if (role === 'citizen' && target.role === 'volunteer') {
+      const hasActiveTask = await Distribution.exists({
+        volunteerId: target._id,
+        status: 'assigned',
+        archivedAt: null,
+      });
+      if (hasActiveTask) {
+        return res.status(409).json({ message: 'This volunteer still has assigned deliveries. Complete or reassign them first.' });
+      }
+    }
+    target.role = role;
+    await target.save();
+    res.json({ message: `${target.name} is now a ${role}`, user: target.toPublic() });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+};
+
+module.exports = { bootstrapAdmin, register, verifyEmail, resendOtp, login, getMe, getVolunteers, getUsers, updateUserRole };

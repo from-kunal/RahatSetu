@@ -178,14 +178,11 @@ const seed = async () => {
     },
   ]);
 
-  // ---------- Stock (remaining in Tikapur Godam) ----------
-  await Stock.insertMany([
-    { item: 'rice', qty: 800, unit: 'kg', warehouse: 'Tikapur Godam', updatedBy: admin._id },
-    { item: 'dal', qty: 200, unit: 'kg', warehouse: 'Tikapur Godam', updatedBy: admin._id },
-    { item: 'water_jar', qty: 300, unit: 'pcs', warehouse: 'Tikapur Godam', updatedBy: admin._id },
-    { item: 'tarpaulin', qty: 120, unit: 'pcs', warehouse: 'Tikapur Godam', updatedBy: admin._id },
-    { item: 'medicine_kit', qty: 80, unit: 'packet', warehouse: 'Tikapur Godam', updatedBy: admin._id },
-  ]);
+  // ---------- Stock ----------
+  // Intentionally EMPTY. No stock entries are pre-created: a stock item
+  // appears only when the admin sets it (dashboard "Set initial stock" /
+  // "Add supply"), and a confirmed volunteer delivery decreases it.
+  // Transparency therefore starts with "No stock recorded."
 
   // ---------- Alert (mock DHM / BIPAD) ----------
   const alertTime = new Date();

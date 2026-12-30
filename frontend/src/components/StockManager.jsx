@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import StockCard from './StockCard';
-import { addStock, saveStockSetup } from '../store/slices/stockSlice';
+import { addStock, deleteStock, saveStockSetup } from '../store/slices/stockSlice';
 import { displayItemName } from '../i18n/translations';
 
 const UNITS = ['kg', 'pcs', 'packet', 'litre'];
@@ -51,6 +51,7 @@ export default function StockManager({ stocks = [], loaded = false, onToast }) {
   const [addUnit, setAddUnit] = useState('pcs');
   const [addBusy, setAddBusy] = useState(false);
   const [addErr, setAddErr] = useState('');
+  const [removingId, setRemovingId] = useState(null);
   const prevNeedsSetup = useRef(null);
 
   const needsSetup = loaded && (stocks.length === 0 || stocks.every((s) => Number(s.qty) === 0));
@@ -139,6 +140,18 @@ export default function StockManager({ stocks = [], loaded = false, onToast }) {
     }
   };
 
+  const handleRemove = async (stock) => {
+    setRemovingId(stock._id);
+    try {
+      await dispatch(deleteStock(stock._id)).unwrap();
+      onToast?.({ kind: 'ok', text: `Removed ${displayItemName(stock.item)} entry from the godown stock` });
+    } catch (err) {
+      onToast?.({ kind: 'error', text: typeof err === 'string' ? err : 'Could not remove this stock entry' });
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
   return (
     <div className="stock-manager">
       {needsSetup && !setupOpen && (
@@ -158,7 +171,14 @@ export default function StockManager({ stocks = [], loaded = false, onToast }) {
 
       <div className="stock-grid">
         {stocks.map((st) => (
-          <StockCard key={st._id} item={st.item} qty={st.qty} unit={st.unit} />
+          <StockCard
+            key={st._id}
+            item={st.item}
+            qty={st.qty}
+            unit={st.unit}
+            onRemove={() => handleRemove(st)}
+            removing={removingId === st._id}
+          />
         ))}
         {stocks.length === 0 && (
           <p className="muted">No stock records yet. Use “Set initial stock” to enter quantities.</p>

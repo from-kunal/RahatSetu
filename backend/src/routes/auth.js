@@ -11,5 +11,7 @@ router.post('/resend-otp', authController.resendOtp);
 router.post('/login', authController.login);
 router.get('/me', protect, authController.getMe);
 router.get('/volunteers', protect, authorize('wardAdmin'), authController.getVolunteers);
+router.get('/users', protect, authorize('wardAdmin'), authController.getUsers);
+router.put('/users/:id/role', protect, authorize('wardAdmin'), authController.updateUserRole);
 
 module.exports = router;

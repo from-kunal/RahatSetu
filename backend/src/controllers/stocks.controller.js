@@ -1,4 +1,5 @@
 const Stock = require('../models/Stock');
+const Distribution = require('../models/Distribution');
 const { emit } = require('../socket');
 const { STOCK_UNITS, normalizeItem, isValidStockItem } = require('../utils/items');
 
@@ -68,6 +69,12 @@ const setupStock = async (req, res) => {
 
     const saved = [];
     for (const row of cleaned.values()) {
+      // Entries appear only when the admin actually sets a quantity:
+      // a 0 row for a new item creates no record (an existing record set
+      // to 0 is kept, so "rice 0 left" stays visible after depletion).
+      if (row.qty === 0 && !(await Stock.exists({ item: row.item, warehouse: cleanWarehouse }))) {
+        continue;
+      }
       const stock = await Stock.findOneAndUpdate(
         { item: row.item, warehouse: cleanWarehouse },
         { $set: { qty: row.qty, unit: row.unit, updatedBy: req.user._id } },
@@ -110,4 +117,27 @@ const updateStock = async (req, res) => {
   }
 };
 
-module.exports = { getStocks, addStock, setupStock, updateStock };
+// DELETE /api/stocks/:id - wardAdmin only: remove a stock entry entirely
+// (e.g. an old/demo entry on a live deployment). Blocked while a delivery
+// of that item is still assigned, so no task is left without stock.
+const deleteStock = async (req, res) => {
+  try {
+    const stock = await Stock.findById(req.params.id);
+    if (!stock) return res.status(404).json({ message: 'Stock not found' });
+    const hasAssignedDelivery = await Distribution.exists({
+      item: stock.item,
+      status: 'assigned',
+      archivedAt: null,
+    });
+    if (hasAssignedDelivery) {
+      return res.status(409).json({ message: `Complete or reassign the assigned ${stock.item} deliveries before removing this stock entry` });
+    }
+    await stock.deleteOne();
+    await emit('stock-updated', { _id: stock._id, item: stock.item, deleted: true });
+    res.json({ message: 'Stock entry removed', _id: stock._id, item: stock.item });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+};
+
+module.exports = { getStocks, addStock, setupStock, updateStock, deleteStock };
