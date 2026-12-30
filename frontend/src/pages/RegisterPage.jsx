@@ -32,10 +32,11 @@ export default function RegisterPage() {
     }
     try {
       await dispatch(register({ ...form, phone })).unwrap();
-      navigate('/login', {
+      navigate('/verify-email', {
         state: {
+          email: form.email.trim(),
           from: location.state?.from,
-          message: 'Account created. You can log in now. Verify your email before an admin promotes you to volunteer.',
+          message: 'Account created. Enter the 6-digit code sent to your email to activate your account.',
         },
       });
     } catch {
@@ -48,7 +49,7 @@ export default function RegisterPage() {
       <div className="login-head">
         <span className="eyebrow">Citizen account</span>
         <h1>Create an account</h1>
-        <p>Register and log in right away. Citizens, volunteers, and ward members can all sign in after registration; email verification is needed before an admin promotes you to volunteer.</p>
+        <p>Register, then confirm the 6-digit OTP sent to your email before you can log in.</p>
       </div>
       <form className="card login-form" onSubmit={submit}>
         <label className="field"><span>Full name</span><input name="name" type="text" autoComplete="name" value={form.name} onChange={update} required /></label>
