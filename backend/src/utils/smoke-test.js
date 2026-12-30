@@ -220,15 +220,22 @@ const main = async () => {
     });
     const stillUnverified = await User.findOne({ email: 'citizen@test.np' }).select('verified').lean();
     check(
-      'registered user can log in before email verification',
-      unverifiedLogin.status === 200 &&
-        !!unverifiedLogin.body.token &&
-        unverifiedLogin.body.user.email === 'citizen@test.np' &&
+      'registered user cannot log in before email verification',
+      unverifiedLogin.status === 403 &&
+        unverifiedLogin.body.requiresVerification === true &&
+        !unverifiedLogin.body.token &&
         stillUnverified?.verified === false
     );
-    const citizenToken = unverifiedLogin.body.token;
     const verifiedReg = await req('POST', '/auth/verify-email', { body: { email: 'citizen@test.np', otp: regOtp } });
     check('email OTP verification activates the account and returns a login token', verifiedReg.status === 200 && !!verifiedReg.body.token && verifiedReg.body.user.email === 'citizen@test.np');
+    const verifiedLogin = await req('POST', '/auth/login', {
+      body: { email: 'citizen@test.np', password: 'secret1' },
+    });
+    check(
+      'verified user can log in after email verification',
+      verifiedLogin.status === 200 && !!verifiedLogin.body.token && verifiedLogin.body.user.email === 'citizen@test.np'
+    );
+    const citizenToken = verifiedLogin.body.token;
     const escalate = await req('POST', '/auth/register', {
       body: { name: 'Sneaky Caller', email: 'sneaky@test.np', password: 'secret1', role: 'wardAdmin', phone: '9812345679' },
     });
