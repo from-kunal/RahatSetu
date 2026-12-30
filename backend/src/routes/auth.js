@@ -2,10 +2,14 @@ const express = require('express');
 const crypto = require('crypto');
 const User = require('../models/User');
 const Otp = require('../models/Otp');
+const SystemState = require('../models/SystemState');
 const { protect, authorize, signToken } = require('../middleware/auth');
 const { sendOtpEmail } = require('../services/email.service');
 
 const OTP_TTL_MS = 10 * 60 * 1000;
+const BOOTSTRAP_STATE_ID = 'initial-admin-bootstrap';
+const BOOTSTRAP_CLAIM_TTL_MS = 5 * 60 * 1000;
+const DEMO_ACCOUNT_EMAILS = ['admin@tikapur.gov.np', 'ram@redcross.org', 'sita@redcross.org'];
 const hashOtp = (otp) => crypto.createHash('sha256').update(String(otp)).digest('hex');
 
 const router = express.Router();
@@ -16,6 +20,100 @@ const normalizePhone = (raw) => {
   digits = digits.replace(/^\+?977/, '');
   return digits;
 };
+
+// POST /api/auth/bootstrap-admin
+// One-time first-admin setup. Remove BOOTSTRAP_ADMIN_TOKEN after successful use.
+router.post('/bootstrap-admin', async (req, res) => {
+  const configuredToken = process.env.BOOTSTRAP_ADMIN_TOKEN;
+  if (!configuredToken || configuredToken.length < 32) {
+    return res.status(404).json({ message: 'Initial administrator setup is disabled' });
+  }
+
+  const suppliedToken = req.get('x-bootstrap-token') || '';
+  const configuredBuffer = Buffer.from(configuredToken);
+  const suppliedBuffer = Buffer.from(suppliedToken);
+  if (
+    configuredBuffer.length !== suppliedBuffer.length ||
+    !crypto.timingSafeEqual(configuredBuffer, suppliedBuffer)
+  ) {
+    return res.status(401).json({ message: 'Invalid setup token' });
+  }
+
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const phone = normalizePhone(req.body.phone);
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12) {
+    return res.status(400).json({ message: 'Name, valid email, and a password of at least 12 characters are required' });
+  }
+  if (DEMO_ACCOUNT_EMAILS.includes(email)) {
+    return res.status(400).json({ message: 'Choose a new administrator email address' });
+  }
+  if (phone && !/^9[6-8]\d{8}$/.test(phone)) {
+    return res.status(400).json({ message: 'Phone must be a valid 10-digit Nepali mobile number' });
+  }
+
+  let claimedAt;
+  let user;
+  try {
+    const existingAdmin = await User.findOne({
+      role: 'wardAdmin',
+      email: { $nin: DEMO_ACCOUNT_EMAILS },
+    }).select('_id');
+    if (existingAdmin) {
+      return res.status(409).json({ message: 'An administrator already exists; initial setup is closed' });
+    }
+
+    claimedAt = new Date();
+    const state = await SystemState.findOneAndUpdate(
+      {
+        _id: BOOTSTRAP_STATE_ID,
+        bootstrapAdminId: { $exists: false },
+        $or: [
+          { bootstrapClaimedAt: { $exists: false } },
+          { bootstrapClaimedAt: { $lt: new Date(claimedAt.getTime() - BOOTSTRAP_CLAIM_TTL_MS) } },
+        ],
+      },
+      { $set: { bootstrapClaimedAt: claimedAt } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    if (!state || state.bootstrapClaimedAt.getTime() !== claimedAt.getTime()) {
+      return res.status(409).json({ message: 'Initial administrator setup is already in progress or complete' });
+    }
+
+    user = await User.create({
+      name,
+      email,
+      password,
+      role: 'wardAdmin',
+      verified: true,
+      ...(phone ? { phone } : {}),
+    });
+    await SystemState.updateOne(
+      { _id: BOOTSTRAP_STATE_ID, bootstrapClaimedAt: claimedAt },
+      { $set: { bootstrapAdminId: user._id } }
+    );
+    return res.status(201).json({
+      message: 'Initial administrator created. Remove BOOTSTRAP_ADMIN_TOKEN from the deployment environment now.',
+      user: user.toPublic(),
+    });
+  } catch (err) {
+    if (user) {
+      await User.deleteOne({ _id: user._id, role: 'wardAdmin' });
+    }
+    if (claimedAt) {
+      await SystemState.deleteOne({
+        _id: BOOTSTRAP_STATE_ID,
+        bootstrapClaimedAt: claimedAt,
+        bootstrapAdminId: { $exists: false },
+      });
+    }
+    if (err.code === 11000) {
+      return res.status(409).json({ message: 'Initial administrator setup is already in progress or complete' });
+    }
+    return res.status(500).json({ message: 'Could not create the initial administrator' });
+  }
+});
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
@@ -124,7 +222,11 @@ router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) return res.status(400).json({ message: 'email and password are required' });
-    const user = await User.findOne({ email: String(email).toLowerCase() }).select('+password');
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (process.env.NODE_ENV === 'production' && DEMO_ACCOUNT_EMAILS.includes(normalizedEmail)) {
+      return res.status(401).json({ message: 'Invalid email or password' });
+    }
+    const user = await User.findOne({ email: normalizedEmail }).select('+password');
     if (!user || !(await user.matchPassword(password))) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }

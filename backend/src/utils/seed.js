@@ -8,6 +8,11 @@
  *   So the dashboard opens at "45/60 served" and the demo's new SOS becomes 46.
  */
 require('dotenv').config();
+if (process.env.NODE_ENV === 'production') {
+  console.error('[seed] refusing to run in production; this script clears application data and creates public demo accounts');
+  process.exit(1);
+}
+
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const User = require('../models/User');

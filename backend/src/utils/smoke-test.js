@@ -37,8 +37,8 @@ const check = (name, cond, extra = '') => {
   }
 };
 
-const req = async (method, url, { token, body } = {}) => {
-  const headers = { 'Content-Type': 'application/json' };
+const req = async (method, url, { token, body, headers: extraHeaders = {} } = {}) => {
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${BASE}/api${url}`, {
     method,
@@ -166,6 +166,33 @@ const main = async () => {
 
     // ---------- 2. Auth + role guards ----------
     console.log('\n2. Auth and role guards');
+    process.env.BOOTSTRAP_ADMIN_TOKEN = 'test-bootstrap-token-with-at-least-32-characters';
+    const invalidBootstrap = await req('POST', '/auth/bootstrap-admin', {
+      headers: { 'x-bootstrap-token': 'wrong-token' },
+      body: { name: 'Initial Admin', email: 'initial-admin@test.np', password: 'long-enough-test-password' },
+    });
+    check('first-admin setup rejects an invalid setup token', invalidBootstrap.status === 401);
+    const bootstrap = await req('POST', '/auth/bootstrap-admin', {
+      headers: { 'x-bootstrap-token': process.env.BOOTSTRAP_ADMIN_TOKEN },
+      body: { name: 'Initial Admin', email: 'initial-admin@test.np', password: 'long-enough-test-password' },
+    });
+    check(
+      'first-admin setup creates a verified administrator with a strong password',
+      bootstrap.status === 201 && bootstrap.body.user.role === 'wardAdmin' && bootstrap.body.user.email === 'initial-admin@test.np'
+    );
+    const bootstrapReplay = await req('POST', '/auth/bootstrap-admin', {
+      headers: { 'x-bootstrap-token': process.env.BOOTSTRAP_ADMIN_TOKEN },
+      body: { name: 'Another Admin', email: 'another-admin@test.np', password: 'another-long-test-password' },
+    });
+    check('first-admin setup token cannot be used a second time', bootstrapReplay.status === 409);
+    const runtimeMode = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const blockedDemoLogin = await req('POST', '/auth/login', {
+      body: { email: 'admin@tikapur.gov.np', password: 'admin123' },
+    });
+    process.env.NODE_ENV = runtimeMode;
+    check('production login rejects the published demo admin credentials', blockedDemoLogin.status === 401);
+
     const badLogin = await req('POST', '/auth/login', { body: { email: 'admin@tikapur.gov.np', password: 'wrong' } });
     check('wrong password rejected with 401', badLogin.status === 401);
 

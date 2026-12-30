@@ -6,7 +6,7 @@ What has been verified, what is deliberately simple, what is mocked, and how thi
 
 ## 1. Verification summary
 
-### Backend — `cd backend && npm test` → **69 passed, 0 failed**
+### Backend — `cd backend && npm test`
 
 The test boots an in-memory MongoDB, runs the real seed script, starts the real Express + Socket.io server, and exercises the system over HTTP and websockets.
 
@@ -15,6 +15,7 @@ The test boots an in-memory MongoDB, runs the real seed script, starts the real 
 | Public endpoints | health; mock DHM red alert; 3 seeded shelters with exact occupancy; repeated next-house-ID reads stay `TIK-061`; transparency totals 60/45, 10 pending, 5 assigned; ward 6 & 7 progress; stock used aggregated; stock remaining rice 800 kg |
 | Privacy | every transparency row has **only** `houseId, ward, needType, status, deliveredAt`; no reporter name/phone anywhere in the public response; anonymous socket gets **redacted** `new-need` (no name/phone) while an admin-authenticated socket gets the full document |
 | Auth & roles | wrong password 401; admin/Ram/Sita logins return correct roles; register creates a citizen; `GET /needs` 401 without token and 403 for volunteer; ward/status filter works; volunteer list has Ram & Sita; admin-only writes (stock, shelter, summary) return 403 for volunteers |
+| Production account safety | first-admin bootstrap requires a private token and can be used once; published demo admin login is rejected in production; public registration remains citizen-only |
 | SOS report | public `POST /needs` 201; urgency auto-computed **high** from SOS + vulnerable + woman-headed; starts pending, `isSOS: true`, not duplicate; socket `new-need` fired |
 | Assign | `POST /distributions/assign` 201 with status `assigned` and OTP `1234`; need leaves pending; `need-updated` emitted; task appears in Ram's `/distributions/mine` |
 | Deliver with OTP | wrong OTP 400; another volunteer (Sita) 403; correct OTP 200 delivered with `deliveredAt`; `need-updated` + `stock-updated` emitted; rice stock 800 → 775 |
@@ -127,7 +128,7 @@ None of these block the hackathon demo; all are listed so the team can talk abou
 5. **Offline queue semantics:** 2xx → remove, 4xx → drop, network/5xx → keep. Don't "simplify" this or flaky networks will lose reports.
 6. **Seed numbers tell the demo story:** 60 needs, 45 delivered, 10 pending, 5 assigned, 4 high-priority open, next ID `TIK-061`, stock rice 800 kg. If you change them, update the smoke test and the pitch script.
 7. **Demo logins:** `admin@tikapur.gov.np / admin123`, `ram@redcross.org / ram123`, `sita@redcross.org / sita123`; OTP `1234`.
-8. `cd backend && npm test` must stay green (currently 69/69) and `cd frontend && npm run build` must succeed.
+8. `cd backend && npm test` must stay green and `cd frontend && npm run build` must succeed.
 
 ### Where to look first
 

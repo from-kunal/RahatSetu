@@ -114,7 +114,7 @@ All route files export an Express `Router`. Pattern: validate input → act on m
 - **`houseId.js`** — `nextHouseId()` scans existing `TIK-\d+` house IDs, finds the numeric max, returns `TIK-${max+1}` zero-padded to 3 digits. Not race-safe under concurrent writes (acceptable for a ward; a `Counter` collection is the production fix).
 - **`items.js`** — `NEED_TO_STOCK_ITEM` map, `DEFAULT_QTY` suggestions, `normalizeItem()`. One place that knows "water is stored as water_jar".
 - **`seed.js`** — see [02-architecture.md §8](02-architecture.md#8-the-seed-story-why-the-numbers-look-the-way-they-do). Highlights: deterministic PRNG (same map every time), users created one-by-one via `User.create` so the password hook runs, `insertMany` for needs/distributions, `Need.computeUrgency` reused for urgency. The `openSpecs` array (line 198) is the 15 open households — the first four are the SOS cases; the rest are crafted to be low/medium so `priorityCount` stays 4.
-- **`smoke-test.js`** — boots an in-memory MongoDB (`mongodb-memory-server`), runs `seed.js` as a child process against it, starts the real server in-process on port 5055, connects sockets (anonymous + admin), and runs **69 assertions** covering the whole demo flow and the security rules. `npm test` runs it. It is dev-only; nothing in the app imports it.
+- **`smoke-test.js`** — boots an in-memory MongoDB (`mongodb-memory-server`), runs `seed.js` as a child process against it, starts the real server in-process on port 5055, connects sockets (anonymous + admin), and exercises the demo flow, one-time initial-admin bootstrap, production demo-login rejection, and privacy/authorization rules. `npm test` runs it. It is dev-only; nothing in the app imports it.
 
 ---
 

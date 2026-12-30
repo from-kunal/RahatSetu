@@ -158,7 +158,7 @@ The report page is mobile-first, works in a browser with no install, and the PWA
 It's a ward-level SaaS for municipalities and ward offices: one deployment per rural municipality, with Red Cross / volunteer networks as the delivery arm. Cost is tiny — a Node server and a managed MongoDB — and the transparency page doubles as the accountability product for donors and local government.
 
 **"What did you build vs. what is mocked?"**
-Built and running: reporting, triage, duplicate flag, JWT auth with three roles, live map dashboard with sound, volunteer assignment, OTP delivery, stock decrement, shelters, public ledger, offline queue, 3-language UI, PWA shell, and 69 automated end-to-end checks. Mocked: the DHM/BIPAD alert feed, the OTP being fixed to `1234`, and photo proof being a URL rather than an upload. Each has a clear production path in [05-handoff-and-roadmap.md](05-handoff-and-roadmap.md).
+Built and running: reporting, triage, duplicate flag, JWT auth with three roles, live map dashboard with sound, volunteer assignment, delivery proof, stock decrement, shelters, public ledger, offline queue, 3-language UI, PWA shell, and automated end-to-end checks. Mocked or prototype-only: the DHM/BIPAD alert feed, synthetic demo data, and demo delivery credentials. Each has a clear production path in [05-handoff-and-roadmap.md](05-handoff-and-roadmap.md).
 
 ---
 
@@ -170,4 +170,4 @@ Built and running: reporting, triage, duplicate flag, JWT auth with three roles,
 | Coordination between actors | Citizen ↔ Ward control room ↔ Red Cross volunteer ↔ public, all on one live state |
 | Innovation | Auto-triage rule, duplicate flag, OTP-verified closure, offline queue with auto-sync, multilingual form |
 | Accountability | Public transparency ledger with no PII; stock usage computed from delivered distributions |
-| Feasibility | Working prototype; simple, free-tier-friendly stack; 69 automated checks; 5-step demo works end-to-end |
+| Feasibility | Working prototype; automated end-to-end checks; 5-step demo works end-to-end |

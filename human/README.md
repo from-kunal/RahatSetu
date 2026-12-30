@@ -86,13 +86,13 @@ npm run dev       # http://localhost:5173
 
 ## Deploy a public prototype on Render
 
-The root `render.yaml` deploys the Node API, Socket.IO server, and built React app as one HTTPS service. In Render, create a **Blueprint** from this GitHub repository and provide `MONGO_URI` for a dedicated prototype database. Render generates `JWT_SECRET`; the Google OAuth variables are optional, but account-verification and delivery emails require them. Email is sent through the Gmail API over HTTPS because Render Free blocks outbound SMTP ports. The service does not run the seed script on deploy.
+The root `render.yaml` deploys the Node API, Socket.IO server, and built React app as one HTTPS service. In Render, create a **Blueprint** and provide `MONGO_URI` for a new, empty production database. Render generates `JWT_SECRET`; set a random, temporary `BOOTSTRAP_ADMIN_TOKEN` to create the first administrator via the one-time setup endpoint, then remove it. Public registration always creates citizens, and production builds do not expose demo login shortcuts or accept the published demo credentials. Google OAuth variables are optional, but account-verification and delivery emails require them. Email is sent through the Gmail API over HTTPS because Render Free blocks outbound SMTP ports. Deployments do not run the destructive demo seed script.
 
-The Blueprint uses Render's free web-service plan, which can sleep while idle and take time to wake. For a live demonstration, upgrade the service in Render. Keep this instance on synthetic prototype data; do not use it for real household records without reviewing access controls, retention, and backups.
+The Blueprint currently uses Render's free web-service plan, which sleeps while idle and is intended for prototypes—not emergency operations. A real service needs an appropriately reliable paid plan, backups and recovery testing, monitoring, incident response, access/retention policies, and a tested offline fallback. Do not use real household records until local authorities have approved the workflow and safeguards.
 
 ## What is already verified
 
-- `cd backend && npm test` runs **69 automated end-to-end checks** against a real Express + Socket.io server and an in-memory MongoDB: the whole 5-step demo flow, role guards, OTP rules, duplicate flag, stock decrement, socket events (including PII redaction for anonymous sockets), repeated next-house-ID reads, and the "no PII on public endpoint" rule. Result: **69 passed, 0 failed**.
+- `cd backend && npm test` runs automated end-to-end checks against a real Express + Socket.io server and an in-memory MongoDB, including one-time administrator bootstrap and production login protections. This validates prototype behavior; it is not a field-security certification.
 - `cd frontend && npm run build` compiles cleanly (Vite production build).
 
 The seeded story the judges will see: **60 households reported, 45 delivered, 15 open (10 pending + 5 assigned, 4 high-priority SOS)**. The demo's new SOS takes served from **45 → 46**.
