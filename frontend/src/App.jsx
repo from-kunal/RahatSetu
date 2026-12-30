@@ -54,7 +54,7 @@ function Shell() {
       <Navbar />
       {!isOnline ? (
         <div className="net-banner net-off" role="status">
-          You are offline. Reports are saved on this device and send themselves when the network returns.
+          You are offline. Signed-in reports are saved on this device and send when the network returns.
         </div>
       ) : queue.length > 0 ? (
         <div className="net-banner net-sync" role="status">
@@ -66,7 +66,14 @@ function Shell() {
       <main className="page">
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/report" element={<ReportPage />} />
+          <Route
+            path="/report"
+            element={
+              <Protected>
+                <ReportPage />
+              </Protected>
+            }
+          />
           <Route path="/transparency" element={<TransparencyPage />} />
           <Route path="/archive" element={<ArchivePage />} />
           <Route path="/login" element={<LoginPage />} />

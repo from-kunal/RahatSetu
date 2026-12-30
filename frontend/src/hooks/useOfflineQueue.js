@@ -13,11 +13,14 @@ const RETRY_DELAY_MS = 3000;
 export default function useOfflineQueue() {
   const dispatch = useDispatch();
   const { queue, syncing } = useSelector((s) => s.offline);
+  const { token, user } = useSelector((s) => s.auth);
+  const userId = user && (user.id || user._id);
+  const visibleQueue = token && userId ? queue.filter((item) => !item.ownerId || item.ownerId === userId) : [];
   const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
 
   useEffect(() => {
     const trySync = () => {
-      if (navigator.onLine) dispatch(syncQueue());
+      if (navigator.onLine && token) dispatch(syncQueue());
     };
 
     const handleOnline = () => {
@@ -36,13 +39,13 @@ export default function useOfflineQueue() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [dispatch]);
+  }, [dispatch, token]);
 
   useEffect(() => {
-    if (!isOnline || queue.length === 0 || syncing) return undefined;
+    if (!isOnline || !token || visibleQueue.length === 0 || syncing) return undefined;
     const id = setTimeout(() => dispatch(syncQueue()), RETRY_DELAY_MS);
     return () => clearTimeout(id);
-  }, [dispatch, isOnline, queue.length, syncing]);
+  }, [dispatch, isOnline, syncing, token, visibleQueue.length]);
 
-  return { queue, syncing, isOnline };
+  return { queue: visibleQueue, syncing, isOnline };
 }

@@ -24,13 +24,19 @@ export const fetchNeeds = createAsyncThunk('needs/fetchNeeds', async (params = {
 
 /**
  * POST /api/needs with the offline-first path:
- *   navigator.onLine === false         -> save to localStorage queue, return { offline: true }
- *   network error / 5xx from the server -> also save to queue, return { offline: true }
- *   server 4xx                          -> real validation error, reject
+ *   no authenticated user                -> reject without queueing
+ *   navigator.onLine === false           -> save to localStorage queue, return { offline: true }
+ *   network error / 5xx from the server  -> also save to queue, return { offline: true }
+ *   server 4xx                           -> real validation error, reject
  */
-export const createNeed = createAsyncThunk('needs/createNeed', async (payload, { dispatch, rejectWithValue }) => {
+export const createNeed = createAsyncThunk('needs/createNeed', async (payload, { dispatch, getState, rejectWithValue }) => {
+  const { token, user } = getState().auth;
+  if (!token || !user) {
+    return rejectWithValue('Log in or register to submit a report.');
+  }
+  const queuedPayload = { ...payload, ownerId: user.id || user._id };
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    dispatch(addToQueue(payload));
+    dispatch(addToQueue(queuedPayload));
     return { offline: true, payload };
   }
   try {
@@ -38,7 +44,7 @@ export const createNeed = createAsyncThunk('needs/createNeed', async (payload, {
     return { offline: false, need: data };
   } catch (err) {
     if (!err.response || err.response.status >= 500) {
-      dispatch(addToQueue(payload));
+      dispatch(addToQueue(queuedPayload));
       return { offline: true, payload };
     }
     return rejectWithValue(apiError(err, 'Could not submit report'));

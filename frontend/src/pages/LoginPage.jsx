@@ -81,9 +81,9 @@ export default function LoginPage() {
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
           {loading ? 'Logging in...' : 'Login'}
         </button>
-        <p className="login-note">New citizen? <Link to="/register">Create an account</Link></p>
+        <p className="login-note">New citizen? <Link to="/register" state={from ? { from } : undefined}>Create an account</Link></p>
         <p className="login-note">Already registered? <Link to="/verify-email">Verify email to become eligible for volunteer promotion</Link></p>
-        <p className="login-note">Citizens never need an account to report a need or view transparency.</p>
+        <p className="login-note">Reports require an account and login. Public transparency is available without an account.</p>
       </form>
     </div>
   );

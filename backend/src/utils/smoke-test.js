@@ -226,6 +226,7 @@ const main = async () => {
         unverifiedLogin.body.user.email === 'citizen@test.np' &&
         stillUnverified?.verified === false
     );
+    const citizenToken = unverifiedLogin.body.token;
     const verifiedReg = await req('POST', '/auth/verify-email', { body: { email: 'citizen@test.np', otp: regOtp } });
     check('email OTP verification activates the account and returns a login token', verifiedReg.status === 200 && !!verifiedReg.body.token && verifiedReg.body.user.email === 'citizen@test.np');
     const escalate = await req('POST', '/auth/register', {
@@ -323,8 +324,10 @@ const main = async () => {
       lat: 28.5255,
       lng: 81.1025,
     };
-    const created = await req('POST', '/needs', { body: report });
-    check('POST /needs public -> 201', created.status === 201, JSON.stringify(created.body));
+    const anonymousReport = await req('POST', '/needs', { body: report });
+    check('POST /needs without login -> 401', anonymousReport.status === 401);
+    const created = await req('POST', '/needs', { token: citizenToken, body: report });
+    check('POST /needs with a registered user token -> 201', created.status === 201, JSON.stringify(created.body));
     check('report saves without sending a report email OTP', !('emailOtpSent' in created.body) && !('emailOtpMessage' in created.body));
     check('server atomically assigns the canonical ID for a provisional report', created.body.houseId === 'TIK-061');
     check('auto urgency = high (SOS + vulnerable + woman-headed)', created.body.urgency === 'high');
@@ -469,14 +472,17 @@ const main = async () => {
     console.log('\n7. Duplicate detection');
     // TIK-005 is still pending from the seed, so a second report for it is a duplicate
     const dup = await req('POST', '/needs', {
+      token: citizenToken,
       body: { houseId: 'TIK-005', reporterName: 'Second Caller', phone: '9800000062', ward: 6, familySize: 3, needType: ['dal'] },
     });
     check('second pending report for same houseId flagged isPotentialDuplicate', dup.status === 201 && dup.body.isPotentialDuplicate === true);
     const oversizedId = await req('POST', '/needs', {
+      token: citizenToken,
       body: { houseId: 'TIK-999999', reporterName: 'Untrusted ID', phone: '9800000063', ward: 6, needType: ['dal'] },
     });
     check('public custom high ID is replaced with the next allocated ID', oversizedId.status === 201 && oversizedId.body.houseId === 'TIK-062');
     const malformedId = await req('POST', '/needs', {
+      token: citizenToken,
       body: { houseId: 'ATTACKER-ID', reporterName: 'Malformed ID', phone: '9800000064', ward: 6, needType: ['dal'] },
     });
     check('malformed public house ID is rejected', malformedId.status === 400);
@@ -513,7 +519,7 @@ const main = async () => {
     const badStatus = await req('PUT', `/needs/${dup.body._id}/status`, { token: adminToken, body: { status: 'nonsense' } });
     check('invalid status -> 400', badStatus.status === 400);
 
-    const validation = await req('POST', '/needs', { body: { reporterName: 'No Needs', phone: '9800000000' } });
+    const validation = await req('POST', '/needs', { token: citizenToken, body: { reporterName: 'No Needs', phone: '9800000000' } });
     check('POST /needs without needType -> 400', validation.status === 400);
 
     // ---------- 9. Stock setup, custom supply, dashboard archive ----------
@@ -562,6 +568,7 @@ const main = async () => {
     check('adding the same custom item increments quantity', incCustom.status === 201 && incCustom.body.qty === 50);
 
     const newNeed = await req('POST', '/needs', {
+      token: citizenToken,
       body: { reporterName: 'Custom Item Household', phone: '9800000070', ward: 6, familySize: 3, needType: ['rice'] },
     });
     check('new report after stock setup gets next house ID', newNeed.status === 201 && newNeed.body.houseId === 'TIK-063', JSON.stringify(newNeed.body));
@@ -651,6 +658,7 @@ const main = async () => {
     const clearAgain = await req('POST', '/dashboard/clear', { token: adminToken, body: {} });
     check('clearing an already empty dashboard -> 409', clearAgain.status === 409);
     const afterClearReport = await req('POST', '/needs', {
+      token: citizenToken,
       body: { reporterName: 'Fresh Emergency Case', phone: '9800000071', ward: 7, familySize: 2, needType: ['dal'] },
     });
     check(

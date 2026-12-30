@@ -11,8 +11,8 @@ This is the document to read if you want to understand **how RahatSetu is put to
                          │             FRONTEND  (port 5173)             │
                          │   React 18 + Vite · Redux Toolkit · Leaflet   │
                          │                                               │
-   Citizen phone ───────▶│  /report        (public, offline-first)       │
-   (no login, offline)   │  /              (public home + DHM alert)     │
+   Citizen phone ───────▶│  /report        (signed-in, offline-first)    │
+   (registered account)  │  /              (public home + DHM alert)     │
                          │  /transparency  (public ledger, no login)     │
    Ward control room ───▶│  /dashboard     (wardAdmin: map + assign)     │
    (wardAdmin login)     │  /volunteer     (volunteer: tasks + OTP)      │
@@ -168,7 +168,7 @@ Auth column: **Public** = no token; **Auth** = any logged-in user; **Admin** = `
 | 3 | `GET /auth/me` | Auth | — | `{ user }` | — |
 | 4 | `GET /auth/volunteers` | Admin | — | `[{ id, name, email, phone, ward }]` | fills the Assign dropdown |
 | 5 | `GET /needs?ward=6&status=pending` | Admin | optional `ward`, `status`, `urgency` | `[Need]` sorted high-urgency first, then newest | — |
-| 6 | `POST /needs` | **Public** | `{ houseId?, reporterName, phone, contactEmail?, ward, tole, familySize, womanHeaded, vulnerable[], needType[], isSOS, lat, lng }` | `201 Need` | Saves and emits the need immediately; no report-time OTP |
+| 6 | `POST /needs` | Auth | `{ houseId?, reporterName, phone, contactEmail?, ward, tole, familySize, womanHeaded, vulnerable[], needType[], isSOS, lat, lng }` | `201 Need` | Requires a registered user's login; saves and emits the need immediately; no report-time OTP |
 | 7 | `PUT /needs/:id/status` | Admin | `{ status: pending\|assigned\|delivered }` | `409 Conflict` for valid statuses | Deliberately prevents bypassing assignment, delivery OTP, and stock accounting; use the distribution workflow |
 | 10 | `GET /stocks` | Auth | — | `[Stock]` | — |
 | 11 | `POST /stocks` | Admin | `{ item, qty, unit?, warehouse? }` | `201 Stock` (increments if item exists) | **emits `stock-updated`** |
@@ -319,7 +319,7 @@ JWT payload `{ id, role }`, signed with `JWT_SECRET`, 7-day expiry, sent as `Aut
 
 | Capability | Public | citizen | volunteer | wardAdmin |
 | --- | --- | --- | --- | --- |
-| Report a need (`POST /needs`) | yes | yes | yes | yes |
+| Report a need (`POST /needs`) | no | **yes** | **yes** | **yes** |
 | View transparency, alerts, shelters | yes | yes | yes | yes |
 | View all needs / summary / volunteers | no | no | no | **yes** |
 | Assign volunteer | no | no | no | **yes** |
@@ -340,7 +340,7 @@ JWT payload `{ id, role }`, signed with `JWT_SECRET`, 7-day expiry, sent as `Aut
 - **Role checks on every write** — assign/stock/shelter are admin-only; deliver checks ownership, not just role.
 - **Input validation** — need types and vulnerability keys are validated against allow-lists; qty must be > 0; stock never goes negative.
 - **CORS** — allow-list from `CLIENT_URL` plus the two Vite dev origins.
-- **Known demo shortcuts (documented, not hidden):** JWT secret and credentials are demo values in `.env`; OTP is static `1234`; no rate limiting on the public `POST /needs`; photo proof is a URL. The production path for each is in [05-handoff-and-roadmap.md](05-handoff-and-roadmap.md).
+- **Known demo shortcuts (documented, not hidden):** JWT secret and credentials are demo values in `.env`; OTP is static `1234`; no rate limiting on authenticated `POST /needs`; photo proof is a URL. The production path for each is in [05-handoff-and-roadmap.md](05-handoff-and-roadmap.md).
 
 ---
 
@@ -376,7 +376,7 @@ main.jsx
           ├─ network banner         offline / syncing / waiting
           └─ Routes
                /              HomePage           public   → /public/transparency, /public/alerts, /shelters
-               /report        ReportPage         public   → POST /needs (online or offline queue)
+               /report        ReportPage         Protected → POST /needs (online or offline queue)
                /transparency  TransparencyPage   public   → /public/transparency
                /login         LoginPage          public   → POST /auth/login
                /dashboard     Protected(wardAdmin) → /needs, /dashboard/summary, /stocks, /shelters, /auth/volunteers, assign

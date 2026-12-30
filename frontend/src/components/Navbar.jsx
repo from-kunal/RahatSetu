@@ -8,7 +8,11 @@ export default function Navbar() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { user } = useSelector((s) => s.auth);
-  const queue = useSelector((s) => s.offline.queue);
+  const queue = useSelector((s) => {
+    const userId = s.auth.user && (s.auth.user.id || s.auth.user._id);
+    if (!s.auth.token || !userId) return [];
+    return s.offline.queue.filter((item) => !item.ownerId || item.ownerId === userId);
+  });
 
   const handleLogout = () => {
     dispatch(logout());
@@ -73,7 +77,7 @@ export default function Navbar() {
               <span className="nav-user" title={user.email}>
                 <span className="nav-user-dot" />
                 {user.name}
-                <em>{user.role === 'wardAdmin' ? 'Ward Admin' : 'Volunteer'}</em>
+                <em>{user.role === 'wardAdmin' ? 'Ward Admin' : user.role === 'volunteer' ? 'Volunteer' : 'Citizen'}</em>
               </span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={handleLogout}>
                 Logout

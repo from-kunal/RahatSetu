@@ -128,7 +128,7 @@ curl http://localhost:5001/api/public/transparency | head -c 400
 | URL | Who | What |
 | --- | --- | --- |
 | http://localhost:5173/ | everyone | Home: DHM red alert, 45/60 served, how it works, shelters |
-| http://localhost:5173/report | everyone (no login) | Citizen report form — Nepali / Tharu / Doteli, works offline |
+| http://localhost:5173/report | registered, signed-in users | Citizen report form — Nepali / Tharu / Doteli, works offline |
 | http://localhost:5173/transparency | everyone (no login) | Public ledger: ward progress, stock used, household table |
 | http://localhost:5173/login | responders | 3 one-tap demo logins |
 | http://localhost:5173/dashboard | wardAdmin | Live map, request list, assign volunteers, stock, shelters |

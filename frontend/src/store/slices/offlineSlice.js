@@ -53,9 +53,10 @@ const releaseSyncLock = () => {
 };
 
 /**
- * Sends every queued report to POST /api/needs, one by one.
+ * Sends the current user's queued reports to POST /api/needs, one by one.
  * - Success            -> remove from queue
  * - 4xx (bad payload)  -> drop it so it never blocks the queue
+ * - 401                 -> keep it until the user signs in again
  * - Network error / 5xx -> keep it for the next retry
  *
  * NOTE: the "already syncing / offline / empty" check lives in `condition`, NOT in the
@@ -64,9 +65,11 @@ const releaseSyncLock = () => {
  */
 export const syncQueue = createAsyncThunk(
   'offline/syncQueue',
-  async (_, { dispatch }) => {
+  async (_, { dispatch, getState }) => {
     if (!acquireSyncLock()) return { synced: 0, failed: 0, skipped: true };
 
+    const sessionUser = getState().auth.user;
+    const sessionUserId = sessionUser && (sessionUser.id || sessionUser._id);
     let synced = 0;
     let failed = 0;
     const syncedReports = [];
@@ -74,7 +77,8 @@ export const syncQueue = createAsyncThunk(
       // Re-read the shared queue: another tab may have queued or removed items
       const pending = loadQueue();
       for (const item of pending) {
-        const { localId, queuedAt, ...payload } = item;
+        if (item.ownerId && item.ownerId !== sessionUserId) continue;
+        const { localId, queuedAt, ownerId, ...payload } = item;
         try {
           const { data } = await api.post('/needs', payload);
           synced += 1;
@@ -85,6 +89,10 @@ export const syncQueue = createAsyncThunk(
           dispatch(removeFromQueue(localId));
         } catch (err) {
           const status = err.response && err.response.status;
+          if (status === 401) {
+            failed += 1;
+            break;
+          }
           if (status && status >= 400 && status < 500) {
             dispatch(removeFromQueue(localId));
           } else {
@@ -103,6 +111,10 @@ export const syncQueue = createAsyncThunk(
       const { queue, syncing } = getState().offline;
       if (syncing || queue.length === 0) return false;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+      const { token, user } = getState().auth;
+      const userId = user && (user.id || user._id);
+      if (!token || !userId) return false;
+      if (!queue.some((item) => !item.ownerId || item.ownerId === userId)) return false;
       return true;
     },
   }

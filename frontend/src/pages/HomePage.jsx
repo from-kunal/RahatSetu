@@ -185,8 +185,8 @@ export default function HomePage() {
             <span className="step-num">01</span>
             <h3>Report in your language</h3>
             <p>
-              A household files a request in Nepali, Tharu or Doteli. No app install, no login. Works offline - the
-              report waits in the phone and sends itself when the network returns.
+              Sign in, then file a request in Nepali, Tharu or Doteli. Reports can be saved on the phone offline and
+              sent when the network returns.
             </p>
           </div>
           <div className="step-card">

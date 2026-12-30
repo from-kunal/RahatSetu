@@ -5,7 +5,7 @@
 
 RahatSetu is an offline-first relief coordination system for Tikapur (Ward 6 & 7, Kailali). When the Mohana river floods:
 
-1. A household **reports a need in Nepali, Tharu or Doteli** — no login, works with no network.
+1. A registered, signed-in household **reports a need in Nepali, Tharu or Doteli** — reports can queue on the device when offline.
 2. The report is accepted immediately, including SOS reports; an optional email can receive a delivery confirmation later.
 3. The server **auto-triages** the report (SOS, woman-headed, elderly, pregnant, disabled, chronically ill ⇒ HIGH priority) and **flags duplicates** from the same house.
 4. The ward control room sees every open case on a **live map**, gets a **sound alert** on each new SOS, and **assigns a Red Cross volunteer** with an item and quantity.

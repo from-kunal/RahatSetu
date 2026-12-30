@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { register, clearAuthError } from '../store/slices/authSlice';
 
 export default function RegisterPage() {
   const dispatch = useDispatch();
+  const location = useLocation();
   const navigate = useNavigate();
   const { loading, error } = useSelector((s) => s.auth);
   const [form, setForm] = useState({ name: '', email: '', password: '', ward: 6, phone: '' });
@@ -33,6 +34,7 @@ export default function RegisterPage() {
       await dispatch(register({ ...form, phone })).unwrap();
       navigate('/login', {
         state: {
+          from: location.state?.from,
           message: 'Account created. You can log in now. Verify your email before an admin promotes you to volunteer.',
         },
       });
@@ -72,7 +74,7 @@ export default function RegisterPage() {
         <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
           {loading ? 'Creating account...' : 'Register'}
         </button>
-        <p className="login-note">Already registered? <Link to="/login">Login</Link></p>
+        <p className="login-note">Already registered? <Link to="/login" state={location.state?.from ? { from: location.state.from } : undefined}>Login</Link></p>
       </form>
     </div>
   );

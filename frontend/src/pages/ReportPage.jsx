@@ -57,7 +57,10 @@ const EMPTY_FORM = {
 
 export default function ReportPage() {
   const dispatch = useDispatch();
-  const queueLen = useSelector((s) => s.offline.queue.length);
+  const queueLen = useSelector((s) => {
+    const userId = s.auth.user && (s.auth.user.id || s.auth.user._id);
+    return s.offline.queue.filter((item) => !item.ownerId || item.ownerId === userId).length;
+  });
   const lastSync = useSelector((s) => s.offline.lastSync);
 
   const [lang, setLang] = useState('ne');
@@ -248,7 +251,7 @@ export default function ReportPage() {
     <div className="report-page">
       <div className="report-top">
         <div>
-          <span className="eyebrow">Citizen report · No login needed</span>
+          <span className="eyebrow">Citizen report · Login required</span>
           <h1>{t.title}</h1>
           <p className="report-sub">{t.subtitle}</p>
         </div>
